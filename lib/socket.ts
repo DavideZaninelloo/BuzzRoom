@@ -8,6 +8,8 @@ import {
     JoinTeamPayload,
     BuzzPayload,
     AdminPayload,
+    SubmitAnswerPayload,
+    RevealAnswerPayload,
     Player,
     Team,
 } from "../types/game";
@@ -196,8 +198,9 @@ export function initSocket(io: Server): void {
 
             console.log(`[Socket] Starting round ${room.currentRoundIndex + 1}: "${round.question}"`);
 
-            // Reset buzzer state for new round
+            // Reset buzzer state and revealed answers for new round
             store.resetBuzzerState(roomId);
+            store.resetRevealedAnswers(roomId);
             store.updateRoom(roomId, { status: "ROUND_INTRO" });
 
             io.to(roomId).emit("ROUND_START", {
@@ -366,6 +369,93 @@ export function initSocket(io: Server): void {
             socket.join(roomId);
             socket.emit("ROOM_STATE", room);
             console.log(`[Socket] Observer joined room ${roomId}`);
+        });
+
+        // Player submits answer (MC / TF)
+        socket.on("SUBMIT_ANSWER", (payload: SubmitAnswerPayload) => {
+            const { roomId, playerId, answer } = payload;
+            const room = store.getRoom(roomId);
+
+            if (!room) {
+                socket.emit("ERROR", { message: "Room not found" });
+                return;
+            }
+
+            const player = store.getPlayer(roomId, playerId);
+            if (!player) {
+                socket.emit("ERROR", { message: "Player not found" });
+                return;
+            }
+
+            const game = store.getGame(room.gameId);
+            if (!game) return;
+
+            const round = game.rounds[room.currentRoundIndex];
+            if (!round) return;
+
+            const team = store.getTeam(roomId, player.teamId);
+            if (!team) return;
+
+            // Check if the answer is correct
+            const isCorrect = round.correctAnswer === answer;
+
+            if (isCorrect) {
+                store.updateTeamScore(roomId, player.teamId, round.points);
+                store.updateRoom(roomId, { status: "SCORING" });
+
+                io.to(roomId).emit("ANSWER_CORRECT", { team: store.getTeam(roomId, player.teamId), points: round.points, player });
+                io.to(roomId).emit("SCORE_UPDATE", store.getRoom(roomId)?.teams);
+                io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+
+                console.log(`[Socket] ${player.name} answered correctly! Team ${team.name} +${round.points}`);
+            } else {
+                // Apply penalty if any
+                if (round.penalty > 0) {
+                    store.updateTeamScore(roomId, player.teamId, -round.penalty);
+                }
+
+                io.to(roomId).emit("ANSWER_WRONG", { team: store.getTeam(roomId, player.teamId), penalty: round.penalty, player });
+                io.to(roomId).emit("SCORE_UPDATE", store.getRoom(roomId)?.teams);
+                io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+
+                console.log(`[Socket] ${player.name} answered wrong! Team ${team.name} -${round.penalty}`);
+            }
+        });
+
+        // Admin reveals an answer in List Guessing mode
+        socket.on("REVEAL_ANSWER", (payload: RevealAnswerPayload) => {
+            const { roomId, answerIndex, teamId } = payload;
+            const room = store.getRoom(roomId);
+
+            if (!room) {
+                socket.emit("ERROR", { message: "Room not found" });
+                return;
+            }
+
+            const game = store.getGame(room.gameId);
+            if (!game) return;
+
+            const round = game.rounds[room.currentRoundIndex];
+            if (!round || round.type !== "LIST_GUESSING") return;
+
+            // Reveal the answer
+            store.revealAnswer(roomId, answerIndex);
+
+            // Award points to the team
+            store.updateTeamScore(roomId, teamId, round.points);
+
+            const team = store.getTeam(roomId, teamId);
+            const updatedRoom = store.getRoom(roomId);
+
+            io.to(roomId).emit("ANSWER_REVEALED", {
+                answerIndex,
+                team,
+                answer: round.listAnswers?.[answerIndex] || "",
+            });
+            io.to(roomId).emit("SCORE_UPDATE", updatedRoom?.teams);
+            io.to(roomId).emit("ROOM_STATE", updatedRoom);
+
+            console.log(`[Socket] Answer #${answerIndex + 1} revealed! Team ${team?.name} +${round.points}`);
         });
 
         // Handle disconnection

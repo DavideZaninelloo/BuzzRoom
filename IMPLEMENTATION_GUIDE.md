@@ -36,6 +36,15 @@ Web app realtime per quiz serali in locale (famiglia/amici).
 - ✅ Realtime (WebSocket)
 - ✅ Mobile-first (no scroll)
 
+
+## 📜 Changelog System (MANDATORY)
+
+To keep track of all changes and features, a strict changelog system is in place:
+1.  **Directory**: `changelogs/` folder in the root.
+2.  **File Naming**: `YYYY-MM-DD-feature-name.md` (e.g., `2024-02-09-admin-improvements.md`).
+3.  **Rule**: Every time a new feature is added, a bug is fixed, or an improvement is made, a **NEW** file must be created. **DO NOT** edit existing files.
+4.  **Content**: Brief description of changes, technical details, and impact.
+
 ---
 
 ## 🛠️ Stack Tecnologico

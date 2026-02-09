@@ -48,6 +48,7 @@ export const store = {
                 winnerTimestamp: undefined,
                 lockedTeams: [],
             },
+            revealedAnswers: [],
         };
         rooms.set(roomId, room);
         console.log(`[Store] Room created: ${roomId}`);
@@ -215,6 +216,27 @@ export const store = {
                 winnerTimestamp: undefined,
                 lockedTeams: [],
             };
+            rooms.set(roomId, room);
+            return room;
+        }
+        return undefined;
+    },
+
+    // Reveal answer for List Guessing
+    revealAnswer(roomId: string, answerIndex: number): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room && !room.revealedAnswers.includes(answerIndex)) {
+            room.revealedAnswers.push(answerIndex);
+            rooms.set(roomId, room);
+            return room;
+        }
+        return room;
+    },
+
+    resetRevealedAnswers(roomId: string): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room) {
+            room.revealedAnswers = [];
             rooms.set(roomId, room);
             return room;
         }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { useSocket } from "@/lib/useSocket";
 import { Room, Round, Player, Team, Game } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
@@ -10,6 +10,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     const { roomId: rawRoomId } = use(params);
     const roomId = rawRoomId.toUpperCase(); // Normalize to uppercase
     const { socket, isConnected } = useSocket();
+    const hasJoinedRoom = useRef(false);
 
     const [room, setRoom] = useState<Room | null>(null);
     const [game, setGame] = useState<Game | null>(null);
@@ -22,13 +23,32 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     } | null>(null);
     const [gameWinner, setGameWinner] = useState<Team | null>(null);
 
+    // Auto-join room as observer when socket connects
+    useEffect(() => {
+        if (!socket || !isConnected || !roomId || hasJoinedRoom.current) return;
+
+        console.log("[Screen] Socket connected, joining room as observer:", roomId);
+        socket.emit("JOIN_AS_OBSERVER", { roomId });
+        hasJoinedRoom.current = true;
+    }, [socket, isConnected, roomId]);
+
+    // Reset hasJoinedRoom when socket disconnects
+    useEffect(() => {
+        if (!isConnected && hasJoinedRoom.current) {
+            console.log("[Screen] Socket disconnected, will rejoin on reconnect");
+            hasJoinedRoom.current = false;
+        }
+    }, [isConnected]);
+
+    // Listen for socket events
     useEffect(() => {
         if (!socket || !roomId) return;
 
-        // Join as observer
-        socket.emit("JOIN_AS_OBSERVER", { roomId });
-
         socket.on("ROOM_STATE", (updatedRoom: Room) => {
+            console.log("[Screen] 📦 ROOM_STATE received", {
+                status: updatedRoom.status,
+                buzzerOpen: updatedRoom.buzzerState?.isOpen,
+            });
             setRoom(updatedRoom);
             // Fetch game data if we don't have it
             if (!game && updatedRoom.gameId) {
@@ -46,18 +66,20 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         });
 
         socket.on("ROUND_START", ({ round }: { round: Round }) => {
+            console.log("[Screen] 📝 ROUND_START received:", round.question);
             setCurrentRound(round);
             setBuzzWinner(null);
             setLastAnswer(null);
         });
 
         socket.on("BUZZ_OPEN", () => {
+            console.log("[Screen] 🔔 BUZZ_OPEN received");
             setBuzzWinner(null);
         });
 
         socket.on("BUZZ_WINNER", (data: { player: Player; team: Team }) => {
+            console.log("[Screen] 🏆 BUZZ_WINNER received:", data.player.name);
             setBuzzWinner(data);
-            // Play sound effect
             playSound("buzz");
         });
 
@@ -73,6 +95,11 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             playSound("wrong");
         });
 
+        socket.on("ANSWER_REVEALED", (data: { answerIndex: number; team: Team; answer: string }) => {
+            console.log("[Screen] 🎯 ANSWER_REVEALED:", data.answer, "by", data.team.name);
+            playSound("correct");
+        });
+
         socket.on("GAME_END", (data: { winner: Team }) => {
             setGameWinner(data.winner);
             playSound("gameEnd");
@@ -85,13 +112,12 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             socket.off("BUZZ_WINNER");
             socket.off("ANSWER_CORRECT");
             socket.off("ANSWER_WRONG");
+            socket.off("ANSWER_REVEALED");
             socket.off("GAME_END");
         };
     }, [socket, roomId, game]);
 
     const playSound = (type: string) => {
-        // Sound effects can be added to /public/sounds
-        // For now, just log
         console.log(`[Sound] ${type}`);
     };
 
@@ -172,22 +198,38 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         );
     }
 
+    // Helper: Determine round type
+    const roundType = currentRound?.type || "BUZZER";
+    const MC_COLORS = ["#ef4444", "#3b82f6", "#eab308", "#22c55e"];
+
     // Main Game Screen
     return (
         <div className="min-h-screen flex bg-[var(--background)]">
             {/* Main Content - 75% */}
             <div className="flex-1 flex flex-col p-8">
                 {/* Round Info */}
-                <div className="mb-8">
+                <div className="mb-8 flex items-center gap-4">
                     <p className="text-muted text-lg">
                         Round {room.currentRoundIndex + 1} {game ? `/ ${game.rounds.length}` : ""}
                     </p>
+                    <span className={`
+                        px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide
+                        ${roundType === "BUZZER" ? "bg-orange-500/20 text-orange-400 border border-orange-500/40" :
+                            roundType === "MULTIPLE_CHOICE" ? "bg-blue-500/20 text-blue-400 border border-blue-500/40" :
+                                roundType === "TRUE_FALSE" ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/40" :
+                                    "bg-purple-500/20 text-purple-400 border border-purple-500/40"}
+                    `}>
+                        {roundType === "BUZZER" ? "🔔 Buzzer" :
+                            roundType === "MULTIPLE_CHOICE" ? "📝 Risposta Multipla" :
+                                roundType === "TRUE_FALSE" ? "✓✗ Vero o Falso" :
+                                    "📋 Indovina la Lista"}
+                    </span>
                 </div>
 
                 {/* Question */}
                 <div className="flex-1 flex flex-col items-center justify-center text-center">
                     {buzzWinner ? (
-                        // Buzz Winner Display
+                        /* Buzz Winner Display */
                         <div className="animate-fade-in">
                             <p className="text-2xl text-muted mb-4">HA BUZZATO!</p>
                             <p
@@ -201,7 +243,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                             </p>
                         </div>
                     ) : lastAnswer ? (
-                        // Answer Result Display
+                        /* Answer Result Display */
                         <div className="animate-fade-in">
                             <p
                                 className="text-8xl mb-4"
@@ -221,29 +263,107 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                             </p>
                         </div>
                     ) : currentRound ? (
-                        // Question Display
+                        /* Question Display — changes by type */
                         <div className="animate-fade-in w-full max-w-4xl">
+                            {/* Media (if any) */}
                             {currentRound.mediaUrl && (
                                 <div className="mb-8">
                                     <MediaPlayer round={currentRound} autoplay />
                                 </div>
                             )}
+
+                            {/* Question Text */}
                             <p className="screen-question">{currentRound.question}</p>
 
-                            {/* Buzzer Status */}
-                            <div className="mt-12">
-                                {room.status === "BUZZ_OPEN" ? (
-                                    <div className="inline-flex items-center gap-3 px-8 py-4 rounded-full bg-secondary/20 text-secondary animate-pulse">
-                                        <span className="w-4 h-4 bg-secondary rounded-full" />
-                                        <span className="text-2xl font-bold">BUZZER APERTO!</span>
+                            {/* BUZZER — Show buzzer status */}
+                            {roundType === "BUZZER" && (
+                                <div className="mt-12">
+                                    {room.status === "BUZZ_OPEN" ? (
+                                        <div className="inline-flex items-center gap-3 px-8 py-4 rounded-full bg-secondary/20 text-secondary animate-pulse">
+                                            <span className="w-4 h-4 bg-secondary rounded-full" />
+                                            <span className="text-2xl font-bold">BUZZER APERTO!</span>
+                                        </div>
+                                    ) : (
+                                        <div className="inline-flex items-center gap-3 px-8 py-4 rounded-full bg-muted/20 text-muted">
+                                            <span className="w-4 h-4 bg-muted rounded-full" />
+                                            <span className="text-2xl font-bold">Buzzer chiuso</span>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* MULTIPLE CHOICE — Show options */}
+                            {roundType === "MULTIPLE_CHOICE" && currentRound.options && (
+                                <div className="mt-10 grid grid-cols-2 gap-4 max-w-3xl mx-auto">
+                                    {currentRound.options.filter(o => o).map((option, i) => (
+                                        <div
+                                            key={i}
+                                            className="rounded-xl p-5 text-xl font-bold text-center border-2 transition-all duration-300"
+                                            style={{
+                                                borderColor: MC_COLORS[i] || "#666",
+                                                backgroundColor: `${MC_COLORS[i] || "#666"}22`,
+                                                color: MC_COLORS[i] || "#fff",
+                                            }}
+                                        >
+                                            {option}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* TRUE / FALSE — Show options */}
+                            {roundType === "TRUE_FALSE" && (
+                                <div className="mt-10 grid grid-cols-2 gap-6 max-w-2xl mx-auto">
+                                    <div className="rounded-xl p-8 text-3xl font-black text-center border-2 border-green-500/50 bg-green-500/15 text-green-400">
+                                        ✓ VERO
                                     </div>
-                                ) : (
-                                    <div className="inline-flex items-center gap-3 px-8 py-4 rounded-full bg-muted/20 text-muted">
-                                        <span className="w-4 h-4 bg-muted rounded-full" />
-                                        <span className="text-2xl font-bold">Buzzer chiuso</span>
+                                    <div className="rounded-xl p-8 text-3xl font-black text-center border-2 border-red-500/50 bg-red-500/15 text-red-400">
+                                        ✗ FALSO
                                     </div>
-                                )}
-                            </div>
+                                </div>
+                            )}
+
+                            {/* LIST GUESSING — Show covered answer grid */}
+                            {roundType === "LIST_GUESSING" && currentRound.listAnswers && (
+                                <div className="mt-8 w-full max-w-3xl mx-auto">
+                                    <div className="grid gap-2">
+                                        {currentRound.listAnswers.map((answer, i) => {
+                                            const isRevealed = room.revealedAnswers?.includes(i);
+                                            // Find which team revealed this answer
+                                            return (
+                                                <div
+                                                    key={i}
+                                                    className={`
+                                                        rounded-lg px-5 py-3 flex items-center gap-4
+                                                        transition-all duration-500 ease-out
+                                                        ${isRevealed
+                                                            ? "bg-green-500/20 border border-green-500/40"
+                                                            : "bg-white/5 border border-white/10"}
+                                                    `}
+                                                >
+                                                    <span className={`
+                                                        w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0
+                                                        ${isRevealed ? "bg-green-500 text-white" : "bg-white/10 text-muted-foreground"}
+                                                    `}>
+                                                        {i + 1}
+                                                    </span>
+                                                    <span className={`
+                                                        text-xl font-bold flex-1 text-left
+                                                        ${isRevealed ? "text-white" : "text-transparent select-none"}
+                                                    `}
+                                                        style={!isRevealed ? { textShadow: "0 0 12px rgba(255,255,255,0.3)" } : {}}
+                                                    >
+                                                        {isRevealed ? answer : "??????????"}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <p className="text-muted text-sm mt-4">
+                                        {room.revealedAnswers?.length || 0} / {currentRound.listAnswers.length} risposte svelate
+                                    </p>
+                                </div>
+                            )}
                         </div>
                     ) : (
                         <p className="text-2xl text-muted">In attesa...</p>

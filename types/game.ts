@@ -9,14 +9,20 @@ export interface Game {
 
 export interface Round {
     id: string;
-    type: "BUZZER" | "MULTIPLE_CHOICE";
+    type: RoundType;
     question: string;
     mediaUrl?: string;
     mediaType?: "audio" | "video" | "image";
     points: number;
     penalty: number;
     allowRetry: boolean; // Altri team possono rispondere dopo errore
+    // New fields
+    options?: string[];
+    correctAnswer?: string;
+    listAnswers?: string[];
 }
+
+export type RoundType = "BUZZER" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "LIST_GUESSING";
 
 export interface Room {
     id: string;
@@ -26,6 +32,7 @@ export interface Room {
     teams: Team[];
     players: Player[];
     buzzerState: BuzzerState;
+    revealedAnswers: number[]; // Indices of revealed list answers
 }
 
 export type RoomStatus =
@@ -88,4 +95,16 @@ export interface AdminPayload {
 
 export interface MarkAnswerPayload {
     roomId: string;
+}
+
+export interface SubmitAnswerPayload {
+    roomId: string;
+    playerId: string;
+    answer: string;
+}
+
+export interface RevealAnswerPayload {
+    roomId: string;
+    answerIndex: number;
+    teamId: string; // The team that guessed it
 }

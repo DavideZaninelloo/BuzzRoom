@@ -14,7 +14,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
     // State
     const [mounted, setMounted] = useState(false);
-    const hasReconnected = useRef(false);
+    const hasJoinedRoom = useRef(false);
     const [room, setRoom] = useState<Room | null>(null);
     const [currentRound, setCurrentRound] = useState<Round | null>(null);
     const [player, setPlayer] = useState<Player | null>(null);
@@ -59,11 +59,26 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const { socket, isConnected } = useSocket({
         roomId: mounted ? roomId : undefined,
         onRoomState: useCallback((updatedRoom: Room) => {
+            console.log("[Player] 📦 ROOM_STATE received", {
+                status: updatedRoom.status,
+                players: updatedRoom.players.length,
+                buzzerOpen: updatedRoom.buzzerState?.isOpen,
+            });
             setRoom(updatedRoom);
             setError(null);
 
-            if (player && updatedRoom.players) {
-                const updatedPlayer = updatedRoom.players.find((p) => p.id === player.id);
+            // Update player data from room state
+            const currentPlayer = player || (() => {
+                try {
+                    const saved = localStorage.getItem(`player_${roomId}`);
+                    return saved ? JSON.parse(saved).player : null;
+                } catch {
+                    return null;
+                }
+            })();
+
+            if (currentPlayer && updatedRoom.players) {
+                const updatedPlayer = updatedRoom.players.find((p) => p.id === currentPlayer.id);
                 if (updatedPlayer) {
                     setPlayer(updatedPlayer);
                     const team = updatedRoom.teams.find((t) => t.id === updatedPlayer.teamId);
@@ -71,7 +86,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     setIsTeamLocked(updatedRoom.buzzerState?.lockedTeams?.includes(updatedPlayer.teamId) || false);
                 }
             }
-        }, [player]),
+        }, []),
         onEvent: useCallback((eventName: string, data: unknown) => {
             console.log(`[Player] 🎯 Event received: ${eventName}`, data);
             switch (eventName) {
@@ -102,38 +117,46 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         }, []),
     });
 
-    // Handle reconnection
+    // Auto-join/reconnect when socket connects
     useEffect(() => {
-        if (!socket || !mounted || !roomId || hasReconnected.current) return;
+        if (!socket || !isConnected || !mounted || !roomId || hasJoinedRoom.current) return;
+
+        console.log("[Player] Socket connected, attempting to join/reconnect...");
 
         try {
             const savedSession = localStorage.getItem(`player_${roomId}`);
             if (savedSession) {
                 const session = JSON.parse(savedSession);
-                console.log("[Player] Attempting reconnect for saved session:", session.player.id);
+                console.log("[Player] Reconnecting with saved player ID:", session.player.id);
                 socket.emit("RECONNECT", { roomId, playerId: session.player.id });
-                hasReconnected.current = true;
             } else {
-                // No saved session, reset to name entry
-                console.log("[Player] No saved session found, resetting to name entry");
-                setStep("name");
-                hasReconnected.current = true;
+                console.log("[Player] No saved session, waiting for user to join");
             }
+            hasJoinedRoom.current = true;
         } catch (err) {
             console.error("[Player] Error during reconnect:", err);
-            // On error, reset to name entry
-            setStep("name");
         }
-    }, [socket, mounted, roomId]);
+    }, [socket, isConnected, mounted, roomId]);
+
+    // Reset hasJoinedRoom when socket disconnects to allow re-joining on reconnect
+    useEffect(() => {
+        if (!isConnected && hasJoinedRoom.current) {
+            console.log("[Player] Socket disconnected, will rejoin on reconnect");
+            hasJoinedRoom.current = false;
+        }
+    }, [isConnected]);
 
     const joinRoom = useCallback(() => {
         if (!socket || !playerName.trim()) return;
 
+        console.log("[Player] Joining room with name:", playerName.trim());
         socket.emit("JOIN_ROOM", { roomId, playerName: playerName.trim() });
+        hasJoinedRoom.current = true;
 
         socket.once("ROOM_STATE", (roomData: Room) => {
             const newPlayer = roomData.players.find((p) => p.name === playerName.trim());
             if (newPlayer) {
+                console.log("[Player] Successfully joined, player ID:", newPlayer.id);
                 setPlayer(newPlayer);
                 try {
                     localStorage.setItem(`player_${roomId}`, JSON.stringify({ player: newPlayer }));
@@ -315,107 +338,208 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const hasBuzzWinner = !!buzzWinner;
     const canBuzz = isBuzzOpen && !isTeamLocked && !hasBuzzWinner;
     const isGameEnd = room?.status === "GAME_END";
+    const roundType = currentRound?.type || "BUZZER";
 
-    // Debug state
-    console.log("[Player] 🎮 Current state:", {
-        roomStatus: room?.status,
-        buzzerIsOpen: room?.buzzerState?.isOpen,
-        currentRound: currentRound?.question || "none",
-        myTeam: myTeam?.name || "none",
-        isBuzzOpen,
-        canBuzz,
-        isTeamLocked,
-    });
+    const handleSubmitAnswer = (answer: string) => {
+        if (!socket || !player) return;
+        socket.emit("SUBMIT_ANSWER", { roomId, playerId: player.id, answer });
+    };
 
     return (
         <div
-            className="flex flex-col bg-background fixed inset-0"
-            style={{ height: "100dvh", maxHeight: "100dvh", overflow: "hidden" }}
+            className="flex flex-col bg-background"
+            style={{
+                height: "100dvh",
+                minHeight: "100dvh",
+                maxHeight: "100dvh",
+                overflow: "hidden",
+                touchAction: "none"
+            }}
         >
-            {/* 1. Header & Scoreboard - Compact layout */}
-            <div className="flex-none bg-surface/80 backdrop-blur-md border-b border-white/5 pt-safe-top">
-                <div className="px-4 py-3 flex items-center justify-between">
-                    <div>
-                        <h2 className="font-bold text-lg leading-none">{player?.name}</h2>
+            {/* Header */}
+            <header className="shrink-0 bg-surface/90 backdrop-blur-sm border-b border-white/5 px-4 py-2">
+                <div className="flex items-center justify-between">
+                    <div className="min-w-0 flex-1">
+                        <h2 className="font-bold text-base truncate">{player?.name}</h2>
                         {myTeam && (
-                            <p className="text-xs font-medium mt-1 opacity-80" style={{ color: myTeam.color }}>
+                            <p className="text-xs font-medium truncate" style={{ color: myTeam.color }}>
                                 {myTeam.name}
                             </p>
                         )}
-                        {/* Debug info */}
-                        <p className="text-[10px] text-muted-foreground mt-1 font-mono">
-                            {room?.status || "NO_ROOM"} | Socket: {isConnected ? "✓" : "✗"}
-                        </p>
                     </div>
-                    {myTeam && (
-                        <div className="text-right">
-                            <span className="block text-2xl font-mono font-black leading-none">
-                                {myTeam.score}
-                            </span>
-                            <span className="text-[10px] uppercase tracking-widest opacity-60">Punti</span>
-                        </div>
-                    )}
+                    <div className="text-right shrink-0 ml-4">
+                        <span className="block text-2xl font-mono font-black leading-none">
+                            {myTeam?.score ?? 0}
+                        </span>
+                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Punti</span>
+                    </div>
                 </div>
+            </header>
 
-                {/* Horizontal Scoreboard Stripe */}
-                <div className="px-2 pb-2">
-                    {room && <Scoreboard teams={room.teams} compact highlightTeamId={myTeam?.id} />}
+            {/* Scoreboard */}
+            {room && room.teams.length > 0 && (
+                <div className="shrink-0 px-3 py-2 bg-background/50">
+                    <Scoreboard teams={room.teams} compact highlightTeamId={myTeam?.id} />
                 </div>
+            )}
+
+            {/* Question Area (always visible) */}
+            <div className="shrink-0 px-4 py-3 text-center">
+                {isGameEnd ? (
+                    <div className="py-2">
+                        <span className="text-3xl">🏆</span>
+                        <p className="text-lg font-bold mt-1">Fine Partita!</p>
+                    </div>
+                ) : room?.status === "LOBBY" ? (
+                    <div className="py-2">
+                        <span className="text-2xl animate-pulse">⏳</span>
+                        <p className="text-sm text-muted-foreground mt-1">In attesa del Master...</p>
+                    </div>
+                ) : (
+                    <div>
+                        {/* Round Type Badge */}
+                        <div className={`
+                            inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide mb-2
+                            ${roundType === "BUZZER" ? (canBuzz ? "bg-green-500/20 text-green-400 border border-green-500/40" :
+                                isTeamLocked ? "bg-red-500/20 text-red-400 border border-red-500/40" :
+                                    "bg-white/5 text-muted-foreground border border-white/10") :
+                                roundType === "LIST_GUESSING" ? "bg-purple-500/20 text-purple-400 border border-purple-500/40" :
+                                    "bg-blue-500/20 text-blue-400 border border-blue-500/40"}
+                        `}>
+                            {roundType === "BUZZER" ? (canBuzz ? "BUZZER APERTO!" : isTeamLocked ? "BLOCCATO" : "ATTENDI") :
+                                roundType === "MULTIPLE_CHOICE" ? "RISPOSTA MULTIPLA" :
+                                    roundType === "TRUE_FALSE" ? "VERO O FALSO" :
+                                        "INDOVINA LA LISTA"}
+                        </div>
+
+                        {/* Question (ALWAYS shown for all types) */}
+                        {currentRound && (
+                            <p className="text-base font-medium leading-snug mt-2 line-clamp-4">
+                                {currentRound.question}
+                            </p>
+                        )}
+                    </div>
+                )}
             </div>
 
-            {/* 2. Feedback / Question Area */}
-            <div className="flex-1 flex items-center justify-center p-6 relative overflow-hidden">
-                {/* Ambient Background Light */}
-                <div
-                    className={`absolute inset-0 transition-opacity duration-500 pointer-events-none opacity-20`}
-                    style={{ backgroundColor: canBuzz ? myTeam?.color || '#ffffff' : 'transparent' }}
-                />
+            {/* Main Interaction Area */}
+            <main className="flex-1 min-h-0 flex items-stretch p-3">
+                <div className="w-full flex flex-col items-center justify-center gap-3">
 
-                <div className="relative z-10 text-center w-full max-w-sm">
-                    {isGameEnd ? (
-                        <div className="animate-bounce">
-                            <p className="text-6xl mb-4">🏆</p>
-                            <p className="text-2xl font-bold">Fine Partita!</p>
-                        </div>
-                    ) : room?.status === "LOBBY" ? (
-                        <div className="animate-pulse-slow">
-                            <p className="text-5xl mb-6">⏳</p>
-                            <p className="text-xl text-muted-foreground">In attesa del Master...</p>
-                        </div>
-                    ) : (
-                        <div className="transition-all duration-300">
-                            {/* Status Indicator */}
-                            <div className={`
-                                inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-6
-                                ${canBuzz ? "bg-green-500/20 text-green-400 border border-green-500/50 animate-pulse" :
-                                    isTeamLocked ? "bg-red-500/20 text-red-400 border border-red-500/50" :
-                                        "bg-white/5 text-muted-foreground border border-white/10"}
-                             `}>
-                                {canBuzz ? "IL BUZZER È APERTO!" :
-                                    isTeamLocked ? "SQUADRA BLOCCATA" :
-                                        "ATTENDI DOMANDA"}
-                            </div>
-
-                            {currentRound && (
-                                <p className="text-xl font-medium leading-relaxed opacity-90">
-                                    {currentRound.question}
-                                </p>
+                    {/* BUZZER TYPE */}
+                    {roundType === "BUZZER" && (
+                        <button
+                            className={`
+                                w-full h-full max-h-[300px] rounded-3xl font-black text-2xl uppercase tracking-wider
+                                flex flex-col items-center justify-center gap-2
+                                transition-all duration-150 active:scale-95
+                                ${hasBuzzWinner
+                                    ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/30"
+                                    : canBuzz
+                                        ? "bg-gradient-to-b from-red-500 to-red-700 text-white shadow-[0_8px_0_#991b1b] active:shadow-none active:translate-y-2"
+                                        : "bg-surface border border-white/10 text-muted-foreground cursor-not-allowed"
+                                }
+                            `}
+                            onClick={canBuzz ? handleBuzz : undefined}
+                            disabled={!canBuzz || isGameEnd}
+                        >
+                            {hasBuzzWinner ? (
+                                <>
+                                    <span className="text-4xl">🔒</span>
+                                    <span>PRESO!</span>
+                                    {buzzWinner?.player.name && (
+                                        <span className="text-sm font-medium opacity-80 mt-1">{buzzWinner.player.name}</span>
+                                    )}
+                                </>
+                            ) : canBuzz ? (
+                                <>
+                                    <span className="text-5xl">🚨</span>
+                                    <span>PREMI!</span>
+                                </>
+                            ) : (
+                                <>
+                                    <span className="text-3xl opacity-50">⏳</span>
+                                    <span className="text-lg">Attendi...</span>
+                                </>
                             )}
+                        </button>
+                    )}
+
+                    {/* MULTIPLE CHOICE */}
+                    {roundType === "MULTIPLE_CHOICE" && currentRound?.options && (
+                        <div className="w-full grid grid-cols-2 gap-3 max-h-[300px]">
+                            {currentRound.options.filter(o => o).map((option, i) => (
+                                <button
+                                    key={i}
+                                    onClick={() => handleSubmitAnswer(option)}
+                                    disabled={isGameEnd || room?.status === "SCORING"}
+                                    className={`
+                                        rounded-2xl p-4 font-bold text-lg text-center
+                                        transition-all duration-150 active:scale-95
+                                        border-2 flex items-center justify-center
+                                        ${room?.status === "SCORING"
+                                            ? "bg-surface/50 border-white/10 text-muted-foreground cursor-not-allowed"
+                                            : i === 0 ? "bg-red-500/20 border-red-500/50 text-red-300 hover:bg-red-500/30 active:bg-red-500/40"
+                                                : i === 1 ? "bg-blue-500/20 border-blue-500/50 text-blue-300 hover:bg-blue-500/30 active:bg-blue-500/40"
+                                                    : i === 2 ? "bg-yellow-500/20 border-yellow-500/50 text-yellow-300 hover:bg-yellow-500/30 active:bg-yellow-500/40"
+                                                        : "bg-green-500/20 border-green-500/50 text-green-300 hover:bg-green-500/30 active:bg-green-500/40"
+                                        }
+                                    `}
+                                >
+                                    {option}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* TRUE / FALSE */}
+                    {roundType === "TRUE_FALSE" && (
+                        <div className="w-full grid grid-cols-2 gap-4 max-h-[300px]">
+                            <button
+                                onClick={() => handleSubmitAnswer("Vero")}
+                                disabled={isGameEnd || room?.status === "SCORING"}
+                                className={`
+                                    rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
+                                    transition-all duration-150 active:scale-95
+                                    flex items-center justify-center
+                                    ${room?.status === "SCORING"
+                                        ? "bg-surface/50 border border-white/10 text-muted-foreground cursor-not-allowed"
+                                        : "bg-gradient-to-b from-green-500 to-green-700 text-white shadow-[0_6px_0_#166534] active:shadow-none active:translate-y-1"}
+                                `}
+                            >
+                                ✓ Vero
+                            </button>
+                            <button
+                                onClick={() => handleSubmitAnswer("Falso")}
+                                disabled={isGameEnd || room?.status === "SCORING"}
+                                className={`
+                                    rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
+                                    transition-all duration-150 active:scale-95
+                                    flex items-center justify-center
+                                    ${room?.status === "SCORING"
+                                        ? "bg-surface/50 border border-white/10 text-muted-foreground cursor-not-allowed"
+                                        : "bg-gradient-to-b from-red-500 to-red-700 text-white shadow-[0_6px_0_#991b1b] active:shadow-none active:translate-y-1"}
+                                `}
+                            >
+                                ✗ Falso
+                            </button>
+                        </div>
+                    )}
+
+                    {/* LIST GUESSING — Player only sees the question, no controls */}
+                    {roundType === "LIST_GUESSING" && (
+                        <div className="w-full flex flex-col items-center justify-center text-center px-4">
+                            <span className="text-5xl mb-4">🎤</span>
+                            <p className="text-lg text-muted-foreground">
+                                Rispondi a voce! Il Master confermerà la tua risposta.
+                            </p>
+                            <div className="mt-4 px-4 py-2 rounded-full bg-purple-500/10 border border-purple-500/30 text-purple-400 text-sm">
+                                {currentRound?.listAnswers?.length || "?"} risposte da indovinare
+                            </div>
                         </div>
                     )}
                 </div>
-            </div>
-
-            {/* 3. Main Action Area (Buzzer) */}
-            <div className="flex-none h-[45vh] pb-safe-bottom px-4 pb-4">
-                <BuzzButton
-                    isActive={canBuzz}
-                    isBuzzed={hasBuzzWinner}
-                    onBuzz={handleBuzz}
-                    winnerName={buzzWinner?.player.name}
-                    disabled={isTeamLocked || !currentRound || isGameEnd}
-                />
-            </div>
+            </main>
         </div>
     );
 }

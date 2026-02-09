@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSocket } from "@/lib/useSocket";
 import { Room, Game, Round, Player, Team } from "@/types/game";
@@ -17,6 +17,7 @@ export default function LiveGameControl({
     const roomId = rawRoomId?.toUpperCase() || null;
     const router = useRouter();
     const { socket, isConnected } = useSocket();
+    const hasJoinedRoom = useRef(false);
 
     const [game, setGame] = useState<Game | null>(null);
     const [room, setRoom] = useState<Room | null>(null);
@@ -31,36 +32,42 @@ export default function LiveGameControl({
             return;
         }
 
-        // Fetch game data
         fetch(`/api/games/${gameId}`)
             .then((res) => res.json())
             .then(setGame);
 
-        // Fetch room data with QR
         fetch(`/api/rooms/${roomId}`)
             .then((res) => res.json())
             .then((data) => {
                 setRoom(data);
             });
 
-        // Generate QR code
         const serverUrl = `${window.location.protocol}//${window.location.host}`;
         const url = `${serverUrl}/play/${roomId}`;
         setJoinUrl(url);
 
-        // Generate QR (we'll use the one from room creation, but need URL for display)
         import("qrcode").then((QRCode) => {
             QRCode.toDataURL(url, { width: 300, margin: 2 }).then(setQrCode);
         });
     }, [roomId, gameId, router]);
 
+    // Auto-join room as observer when socket connects
+    useEffect(() => {
+        if (!socket || !isConnected || !roomId || hasJoinedRoom.current) return;
+        socket.emit("JOIN_AS_OBSERVER", { roomId });
+        hasJoinedRoom.current = true;
+    }, [socket, isConnected, roomId]);
+
+    useEffect(() => {
+        if (!isConnected && hasJoinedRoom.current) {
+            hasJoinedRoom.current = false;
+        }
+    }, [isConnected]);
+
+    // Listen for socket events
     useEffect(() => {
         if (!socket || !roomId) return;
 
-        // Join as admin observer
-        socket.emit("JOIN_AS_OBSERVER", { roomId });
-
-        // Listen for room updates
         socket.on("ROOM_STATE", (updatedRoom: Room) => {
             setRoom(updatedRoom);
         });
@@ -70,6 +77,8 @@ export default function LiveGameControl({
             setBuzzWinner(null);
         });
 
+        socket.on("BUZZ_OPEN", () => { });
+
         socket.on("BUZZ_WINNER", (data: { player: Player; team: Team }) => {
             setBuzzWinner(data);
         });
@@ -78,13 +87,12 @@ export default function LiveGameControl({
             setBuzzWinner(null);
         });
 
-        socket.on("ANSWER_WRONG", () => {
-            // Buzzer might reopen for other teams
-        });
+        socket.on("ANSWER_WRONG", () => { });
 
         return () => {
             socket.off("ROOM_STATE");
             socket.off("ROUND_START");
+            socket.off("BUZZ_OPEN");
             socket.off("BUZZ_WINNER");
             socket.off("ANSWER_CORRECT");
             socket.off("ANSWER_WRONG");
@@ -92,38 +100,32 @@ export default function LiveGameControl({
     }, [socket, roomId]);
 
     const startRound = () => {
-        if (socket && roomId) {
-            socket.emit("START_ROUND", { roomId });
-        }
+        if (socket && roomId) socket.emit("START_ROUND", { roomId });
     };
 
     const openBuzzer = () => {
-        if (socket && roomId) {
-            socket.emit("OPEN_BUZZER", { roomId });
-        }
+        if (socket && roomId) socket.emit("OPEN_BUZZER", { roomId });
     };
 
     const closeBuzzer = () => {
-        if (socket && roomId) {
-            socket.emit("CLOSE_BUZZER", { roomId });
-        }
+        if (socket && roomId) socket.emit("CLOSE_BUZZER", { roomId });
     };
 
     const markCorrect = () => {
-        if (socket && roomId) {
-            socket.emit("MARK_CORRECT", { roomId });
-        }
+        if (socket && roomId) socket.emit("MARK_CORRECT", { roomId });
     };
 
     const markWrong = () => {
-        if (socket && roomId) {
-            socket.emit("MARK_WRONG", { roomId });
-        }
+        if (socket && roomId) socket.emit("MARK_WRONG", { roomId });
     };
 
     const nextRound = () => {
+        if (socket && roomId) socket.emit("NEXT_ROUND", { roomId });
+    };
+
+    const revealAnswer = (answerIndex: number, teamId: string) => {
         if (socket && roomId) {
-            socket.emit("NEXT_ROUND", { roomId });
+            socket.emit("REVEAL_ANSWER", { roomId, answerIndex, teamId });
         }
     };
 
@@ -143,6 +145,7 @@ export default function LiveGameControl({
     const isLobby = room.status === "LOBBY";
     const isBuzzOpen = room.status === "BUZZ_OPEN";
     const isGameEnd = room.status === "GAME_END";
+    const roundType = currentRoundData?.type || "BUZZER";
 
     return (
         <div className="min-h-screen p-6">
@@ -186,9 +189,25 @@ export default function LiveGameControl({
                                             ? "🏆 Partita Terminata!"
                                             : `Round ${room.currentRoundIndex + 1} di ${game.rounds.length}`}
                                 </h2>
-                                <span className="px-3 py-1 rounded-full bg-primary/20 text-primary">
-                                    {room.status}
-                                </span>
+                                <div className="flex items-center gap-2">
+                                    {!isLobby && !isGameEnd && (
+                                        <span className={`
+                                            px-3 py-1 rounded-full text-xs font-bold uppercase
+                                            ${roundType === "BUZZER" ? "bg-orange-500/20 text-orange-400" :
+                                                roundType === "MULTIPLE_CHOICE" ? "bg-blue-500/20 text-blue-400" :
+                                                    roundType === "TRUE_FALSE" ? "bg-cyan-500/20 text-cyan-400" :
+                                                        "bg-purple-500/20 text-purple-400"}
+                                        `}>
+                                            {roundType === "BUZZER" ? "🔔 Buzzer" :
+                                                roundType === "MULTIPLE_CHOICE" ? "📝 Multipla" :
+                                                    roundType === "TRUE_FALSE" ? "✓✗ V/F" :
+                                                        "📋 Lista"}
+                                        </span>
+                                    )}
+                                    <span className="px-3 py-1 rounded-full bg-primary/20 text-primary text-xs">
+                                        {room.status}
+                                    </span>
+                                </div>
                             </div>
 
                             {isLobby ? (
@@ -218,6 +237,25 @@ export default function LiveGameControl({
                                         <span>🎯 {currentRoundData.points} pt</span>
                                         {currentRoundData.penalty > 0 && <span>⚠️ -{currentRoundData.penalty} pt</span>}
                                     </div>
+
+                                    {/* Show correct answer to admin */}
+                                    {currentRoundData.correctAnswer && (
+                                        <div className="mt-3 p-3 rounded-lg bg-green-500/10 border border-green-500/30">
+                                            <p className="text-xs uppercase tracking-wide text-green-400 mb-1">Risposta corretta:</p>
+                                            <p className="text-green-300 font-bold">{currentRoundData.correctAnswer}</p>
+                                        </div>
+                                    )}
+
+                                    {/* MC Options for admin reference */}
+                                    {roundType === "MULTIPLE_CHOICE" && currentRoundData.options && (
+                                        <div className="mt-3 grid grid-cols-2 gap-2">
+                                            {currentRoundData.options.filter(o => o).map((opt, i) => (
+                                                <div key={i} className={`px-3 py-2 rounded text-sm ${opt === currentRoundData.correctAnswer ? "bg-green-500/20 text-green-400 border border-green-500/30 font-bold" : "bg-white/5 text-muted-foreground"}`}>
+                                                    {opt}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             ) : null}
                         </div>
@@ -235,39 +273,113 @@ export default function LiveGameControl({
                             </div>
                         )}
 
-                        {/* Control Buttons */}
+                        {/* Control Buttons — Dynamic per round type */}
                         {!isLobby && !isGameEnd && (
                             <div className="card">
                                 <h3 className="font-bold mb-4">Controlli</h3>
-                                <div className="grid grid-cols-2 gap-3">
-                                    {!buzzWinner ? (
-                                        <>
-                                            <button
-                                                onClick={openBuzzer}
-                                                disabled={isBuzzOpen}
-                                                className="btn btn-secondary"
-                                            >
-                                                🔔 Apri Buzzer
-                                            </button>
-                                            <button
-                                                onClick={closeBuzzer}
-                                                disabled={!isBuzzOpen}
-                                                className="btn btn-outline"
-                                            >
-                                                🔕 Chiudi Buzzer
-                                            </button>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <button onClick={markCorrect} className="btn btn-secondary">
-                                                ✅ Corretto
-                                            </button>
-                                            <button onClick={markWrong} className="btn btn-danger">
-                                                ❌ Sbagliato
-                                            </button>
-                                        </>
-                                    )}
-                                </div>
+
+                                {/* BUZZER CONTROLS */}
+                                {roundType === "BUZZER" && (
+                                    <div className="grid grid-cols-2 gap-3">
+                                        {!buzzWinner ? (
+                                            <>
+                                                <button
+                                                    onClick={openBuzzer}
+                                                    disabled={isBuzzOpen}
+                                                    className="btn btn-secondary"
+                                                >
+                                                    🔔 Apri Buzzer
+                                                </button>
+                                                <button
+                                                    onClick={closeBuzzer}
+                                                    disabled={!isBuzzOpen}
+                                                    className="btn btn-outline"
+                                                >
+                                                    🔕 Chiudi Buzzer
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <button onClick={markCorrect} className="btn btn-secondary">
+                                                    ✅ Corretto
+                                                </button>
+                                                <button onClick={markWrong} className="btn btn-danger">
+                                                    ❌ Sbagliato
+                                                </button>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* MC / TF CONTROLS — Players answer themselves */}
+                                {(roundType === "MULTIPLE_CHOICE" || roundType === "TRUE_FALSE") && (
+                                    <div className="text-center py-4">
+                                        <p className="text-muted-foreground text-sm mb-3">
+                                            I giocatori rispondono dal telefono.
+                                        </p>
+                                        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-sm">
+                                            <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+                                            In attesa risposte...
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* LIST GUESSING CONTROLS */}
+                                {roundType === "LIST_GUESSING" && currentRoundData?.listAnswers && (
+                                    <div>
+                                        <p className="text-sm text-muted-foreground mb-4">
+                                            Clicca sul pulsante della squadra che ha indovinato per svelare la risposta e assegnare i punti.
+                                        </p>
+                                        <div className="flex flex-col gap-2">
+                                            {currentRoundData.listAnswers.map((answer, i) => {
+                                                const isRevealed = room.revealedAnswers?.includes(i);
+                                                return (
+                                                    <div
+                                                        key={i}
+                                                        className={`
+                                                            flex items-center gap-3 p-3 rounded-lg transition-all
+                                                            ${isRevealed
+                                                                ? "bg-green-500/10 border border-green-500/30"
+                                                                : "bg-white/5 border border-white/10"}
+                                                        `}
+                                                    >
+                                                        <span className={`
+                                                            w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0
+                                                            ${isRevealed ? "bg-green-500 text-white" : "bg-white/10 text-muted-foreground"}
+                                                        `}>
+                                                            {i + 1}
+                                                        </span>
+                                                        <span className={`flex-1 font-medium text-sm ${isRevealed ? "text-green-400" : ""}`}>
+                                                            {answer}
+                                                        </span>
+                                                        {!isRevealed && (
+                                                            <div className="flex gap-1">
+                                                                {room.teams.map((team) => (
+                                                                    <button
+                                                                        key={team.id}
+                                                                        onClick={() => revealAnswer(i, team.id)}
+                                                                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white transition-all hover:scale-105 active:scale-95"
+                                                                        style={{ backgroundColor: team.color }}
+                                                                        title={`Assegna a ${team.name}`}
+                                                                    >
+                                                                        {team.name}
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                        {isRevealed && (
+                                                            <span className="text-green-400 text-sm">✓</span>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground mt-3">
+                                            {room.revealedAnswers?.length || 0} / {currentRoundData.listAnswers.length} svelate
+                                        </p>
+                                    </div>
+                                )}
+
                                 <button onClick={nextRound} className="btn btn-primary w-full mt-4">
                                     ⏭️ Prossimo Round
                                 </button>
@@ -287,7 +399,6 @@ export default function LiveGameControl({
 
                     {/* Sidebar - Scoreboard & Players */}
                     <div className="flex flex-col gap-4">
-                        {/* Scoreboard */}
                         <div className="card">
                             <h3 className="font-bold mb-4">Classifica</h3>
                             {room.teams.length > 0 ? (
@@ -297,7 +408,6 @@ export default function LiveGameControl({
                             )}
                         </div>
 
-                        {/* Players */}
                         <div className="card">
                             <h3 className="font-bold mb-4">
                                 Giocatori ({room.players.length})

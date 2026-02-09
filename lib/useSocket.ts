@@ -45,13 +45,23 @@ export function useSocket(options: UseSocketOptions = {}) {
         }
     }, []);
 
+    // Use refs to store callbacks to avoid recreating socket when they change
+    const onRoomStateRef = useRef(onRoomState);
+    const onEventRef = useRef(onEvent);
+
+    useEffect(() => {
+        onRoomStateRef.current = onRoomState;
+        onEventRef.current = onEvent;
+    }, [onRoomState, onEvent]);
+
     useEffect(() => {
         // Try to connect to Socket.io
         const socket = io({
             path: "/socket.io",
             transports: ["websocket", "polling"],
             timeout: 5000,
-            reconnectionAttempts: 3,
+            reconnectionAttempts: 5,
+            reconnectionDelay: 1000,
         });
 
         socket.on("connect", () => {
@@ -82,7 +92,7 @@ export function useSocket(options: UseSocketOptions = {}) {
                         const res = await fetch(`/api/rooms/${roomId}`);
                         if (res.ok) {
                             const room = await res.json();
-                            onRoomState?.(room);
+                            onRoomStateRef.current?.(room);
                         }
                     } catch (error) {
                         console.error("[Polling] Error:", error);
@@ -114,9 +124,9 @@ export function useSocket(options: UseSocketOptions = {}) {
 
         eventNames.forEach((eventName) => {
             socket.on(eventName, (data: unknown) => {
-                onEvent?.(eventName, data);
+                onEventRef.current?.(eventName, data);
                 if (eventName === "ROOM_STATE" && typeof data === "object") {
-                    onRoomState?.(data as Room);
+                    onRoomStateRef.current?.(data as Room);
                 }
             });
         });
@@ -130,7 +140,7 @@ export function useSocket(options: UseSocketOptions = {}) {
                 pollingRef.current = null;
             }
         };
-    }, [roomId, onRoomState, onEvent]);
+    }, [roomId]);
 
     // Emit function that works with both socket and polling
     const emit = useCallback((eventName: string, payload: unknown) => {
