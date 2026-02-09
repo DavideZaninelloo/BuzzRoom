@@ -1,0 +1,19 @@
+{
+  "games": [
+    {
+      "id": "6056b089-d90b-4ce6-94e6-50bbc501d193",
+      "name": "Test Quiz",
+      "createdAt": "2026-02-09T16:18:53.749Z",
+      "rounds": [
+        {
+          "id": "0eb353ac-bf1a-4d62-9be3-079bbcb84e61",
+          "type": "BUZZER",
+          "question": "Qual e la capitale d Italia?Qual ",
+          "points": 10,
+          "penalty": 0,
+          "allowRetry": true
+        }
+      ]
+    }
+  ]
+}

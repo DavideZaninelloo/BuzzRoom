@@ -1,0 +1,59 @@
+// Custom server with Socket.io
+import { createServer } from "http";
+import next from "next";
+import { Server } from "socket.io";
+import { initSocket } from "./lib/socket";
+import { initStorage, getGames } from "./lib/storage";
+import { store } from "./lib/store";
+import { getLocalIP } from "./lib/network";
+
+const dev = process.env.NODE_ENV !== "production";
+const hostname = "0.0.0.0";
+const port = parseInt(process.env.PORT || "3000", 10);
+
+const app = next({ dev, hostname, port });
+const handle = app.getRequestHandler();
+
+app.prepare().then(async () => {
+    // Initialize JSON storage
+    await initStorage();
+
+    // Load games into memory store
+    const games = await getGames();
+    store.setGames(games);
+    console.log(`[Server] Loaded ${games.length} games from storage`);
+
+    const httpServer = createServer((req, res) => {
+        handle(req, res);
+    });
+
+    const io = new Server(httpServer, {
+        cors: {
+            origin: "*",
+            methods: ["GET", "POST"],
+        },
+    });
+
+    // Initialize socket handlers
+    initSocket(io);
+
+    // Make io accessible to API routes
+    (global as unknown as { io: Server }).io = io;
+
+    httpServer.listen(port, () => {
+        const localIP = getLocalIP();
+        console.log(`
+╔══════════════════════════════════════════════════════════╗
+║            🎮 Realtime Quiz Game Server 🎮               ║
+╠══════════════════════════════════════════════════════════╣
+║                                                          ║
+║  Local:    http://localhost:${port}                        ║
+║  Network:  http://${localIP}:${port}                       
+║                                                          ║
+║  Admin:    http://${localIP}:${port}/admin                 
+║  Player:   Scan QR from Admin Dashboard                  ║
+║                                                          ║
+╚══════════════════════════════════════════════════════════╝
+    `);
+    });
+});
