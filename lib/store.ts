@@ -1,5 +1,6 @@
 // In-memory store for game state
 import { Room, Team, Player, Game, BuzzerState } from "../types/game";
+import * as storage from "./storage";
 
 // Use global object to persist state across hot reloads in dev mode
 declare global {
@@ -31,6 +32,8 @@ const rooms: Map<string, Room> = global.gameStore.rooms;
 // Games storage (loaded from JSON)
 let games: Game[] = global.gameStore.games;
 
+const timerTimeouts = new Map<string, NodeJS.Timeout>();
+
 export const store = {
     // Room operations
     createRoom(roomId: string, gameId: string): Room {
@@ -49,9 +52,12 @@ export const store = {
                 lockedTeams: [],
             },
             revealedAnswers: [],
+            answeredPlayers: [],
+            lastActivity: new Date().toISOString(),
         };
         rooms.set(roomId, room);
         console.log(`[Store] Room created: ${roomId}`);
+        storage.saveRoom(room); // Auto-save
         return room;
     },
 
@@ -62,15 +68,20 @@ export const store = {
     updateRoom(roomId: string, updates: Partial<Room>): Room | undefined {
         const room = rooms.get(roomId);
         if (room) {
-            const updatedRoom = { ...room, ...updates };
+            const updatedRoom = { ...room, ...updates, lastActivity: new Date().toISOString() };
             rooms.set(roomId, updatedRoom);
+            storage.saveRoom(updatedRoom);
             return updatedRoom;
         }
         return undefined;
     },
 
     deleteRoom(roomId: string): boolean {
-        return rooms.delete(roomId);
+        const deleted = rooms.delete(roomId);
+        if (deleted) {
+            storage.deleteStoredRoom(roomId);
+        }
+        return deleted;
     },
 
     // Team operations
@@ -78,7 +89,9 @@ export const store = {
         const room = rooms.get(roomId);
         if (room) {
             room.teams.push(team);
+            room.lastActivity = new Date().toISOString();
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
@@ -95,7 +108,9 @@ export const store = {
             const team = room.teams.find((t) => t.id === teamId);
             if (team) {
                 team.score += points;
+                room.lastActivity = new Date().toISOString();
                 rooms.set(roomId, room);
+                storage.saveRoom(room);
                 return team;
             }
         }
@@ -107,7 +122,9 @@ export const store = {
         const room = rooms.get(roomId);
         if (room) {
             room.players.push(player);
+            room.lastActivity = new Date().toISOString();
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
@@ -153,7 +170,32 @@ export const store = {
     // Buzzer operations
     openBuzzer(roomId: string): Room | undefined {
         const room = rooms.get(roomId);
-        if (room) {
+        const game = games.find(g => g.id === room?.gameId);
+
+        if (room && game) {
+            const currentRound = game.rounds[room.currentRoundIndex];
+            const timeLimit = currentRound?.timeLimit;
+
+            // Clear any existing timer
+            if (timerTimeouts.has(roomId)) {
+                clearTimeout(timerTimeouts.get(roomId));
+                timerTimeouts.delete(roomId);
+            }
+
+            let timerState = undefined;
+            if (timeLimit && timeLimit > 0) {
+                const duration = timeLimit;
+                const expiresAt = Date.now() + (duration * 1000);
+                timerState = { duration, expiresAt };
+
+                // Set auto-close timeout
+                const timeout = setTimeout(() => {
+                    store.handleTimerExpire(roomId);
+                }, duration * 1000);
+                timerTimeouts.set(roomId, timeout);
+                console.log(`[Timer] Started for room ${roomId}: ${duration}s`);
+            }
+
             room.buzzerState = {
                 isOpen: true,
                 winnerId: undefined,
@@ -162,7 +204,11 @@ export const store = {
                 lockedTeams: room.buzzerState.lockedTeams,
             };
             room.status = "BUZZ_OPEN";
+            room.timer = timerState;
+            room.lastActivity = new Date().toISOString();
+
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
@@ -171,17 +217,57 @@ export const store = {
     closeBuzzer(roomId: string): Room | undefined {
         const room = rooms.get(roomId);
         if (room) {
+            // Clear timer
+            if (timerTimeouts.has(roomId)) {
+                clearTimeout(timerTimeouts.get(roomId));
+                timerTimeouts.delete(roomId);
+            }
+
             room.buzzerState.isOpen = false;
             room.status = "BUZZ_LOCKED";
+            room.timer = undefined; // Process completed
+            room.lastActivity = new Date().toISOString();
+
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
     },
 
+    handleTimerExpire(roomId: string) {
+        console.log(`[Timer] Expired for room ${roomId}`);
+        const room = rooms.get(roomId);
+        if (room && room.status === "BUZZ_OPEN") {
+            store.closeBuzzer(roomId);
+            // Notify via socket (need access to io, or let the loop handle it)
+            // Since store is separate, we rely on the caller or reference global io
+            const io = (global as any).io;
+            if (io) {
+                io.to(roomId).emit("ROOM_STATE", room);
+                io.to(roomId).emit("TIMER_EXPIRED");
+            }
+        }
+    },
+
     setBuzzWinner(roomId: string, playerId: string, teamId: string, timestamp?: number): Room | undefined {
         const room = rooms.get(roomId);
         if (room && room.buzzerState.isOpen) {
+            // Clear timer if someone buzzes in buzzer mode (assuming logic: buzz stops timer?)
+            // OR does timer keep going? Usually buzz stops timer for that person?
+            // If it's pure buzzer race, yes stop. If it's MC, no. 
+            // But setBuzzWinner is for "Buzzer" mode usually.
+
+            // For now, let's keep timer running for MC, but for Buzzer mode maybe stop it?
+            // Actually, if someone wins the buzz, we usually stop everything in Buzzer mode.
+            // But existing logic sets `isOpen: false`.
+
+            // If we are closing buzzer, we should clear timer.
+            if (timerTimeouts.has(roomId)) {
+                clearTimeout(timerTimeouts.get(roomId));
+                timerTimeouts.delete(roomId);
+            }
+
             room.buzzerState = {
                 isOpen: false,
                 winnerId: playerId,
@@ -190,7 +276,11 @@ export const store = {
                 lockedTeams: room.buzzerState.lockedTeams,
             };
             room.status = "BUZZ_LOCKED";
+            room.timer = undefined;
+            room.lastActivity = new Date().toISOString();
+
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
@@ -201,6 +291,7 @@ export const store = {
         if (room && !room.buzzerState.lockedTeams.includes(teamId)) {
             room.buzzerState.lockedTeams.push(teamId);
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
@@ -209,6 +300,11 @@ export const store = {
     resetBuzzerState(roomId: string): Room | undefined {
         const room = rooms.get(roomId);
         if (room) {
+            if (timerTimeouts.has(roomId)) {
+                clearTimeout(timerTimeouts.get(roomId));
+                timerTimeouts.delete(roomId);
+            }
+
             room.buzzerState = {
                 isOpen: false,
                 winnerId: undefined,
@@ -216,7 +312,9 @@ export const store = {
                 winnerTimestamp: undefined,
                 lockedTeams: [],
             };
+            room.timer = undefined;
             rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;
@@ -237,6 +335,27 @@ export const store = {
         const room = rooms.get(roomId);
         if (room) {
             room.revealedAnswers = [];
+            rooms.set(roomId, room);
+            return room;
+        }
+        return undefined;
+    },
+
+    // Track answered players for MC/TF
+    addAnsweredPlayer(roomId: string, playerId: string): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room && !room.answeredPlayers.includes(playerId)) {
+            room.answeredPlayers.push(playerId);
+            rooms.set(roomId, room);
+            return room;
+        }
+        return room;
+    },
+
+    resetAnsweredPlayers(roomId: string): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room) {
+            room.answeredPlayers = [];
             rooms.set(roomId, room);
             return room;
         }
@@ -282,5 +401,14 @@ export const store = {
     // Get all rooms
     getAllRooms(): Room[] {
         return Array.from(rooms.values());
+    },
+
+    // Load rooms from storage
+    async loadRoomsFromStorage(): Promise<void> {
+        const loadedRooms = await storage.loadRooms();
+        for (const room of loadedRooms) {
+            rooms.set(room.id, room);
+        }
+        console.log(`[Store] Loaded ${loadedRooms.length} room(s) from storage`);
     },
 };

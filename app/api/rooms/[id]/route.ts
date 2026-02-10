@@ -64,6 +64,17 @@ export async function POST(
                 }
                 break;
 
+            case "UPDATE_SCORE":
+                if (teamId && typeof body.points === "number") {
+                    store.updateTeamScore(roomId, teamId, body.points);
+                    // Notify everyone about the score update
+                    const io = (global as any).io;
+                    if (io) {
+                        io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+                    }
+                }
+                break;
+
             default:
                 return NextResponse.json({ error: "Unknown action" }, { status: 400 });
         }

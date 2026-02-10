@@ -2,6 +2,7 @@
 
 import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
+import { v4 as uuidv4 } from "uuid";
 import { Game, Round, RoundType } from "@/types/game";
 
 const TEAM_COLORS = [
@@ -60,7 +61,7 @@ export default function GameEditor({ params }: { params: Promise<{ id: string }>
 
     const addRound = () => {
         const newRound: Round = {
-            id: crypto.randomUUID(),
+            id: uuidv4(),
             type: "BUZZER",
             question: "",
             points: 10,
@@ -300,206 +301,323 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-auto">
-            <div className="card w-full max-w-3xl animate-fade-in max-h-[90vh] overflow-y-auto section-bg border-white/10 shadow-2xl">
-                <h2 className="text-2xl font-bold mb-6">
-                    {round.question ? "Modifica" : "Nuovo"} Round
-                </h2>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-hidden">
+            <div className="flex gap-6 max-h-[90vh] w-full max-w-6xl">
+                <div className="card flex-1 animate-fade-in overflow-y-auto section-bg border-white/10 shadow-2xl">
+                    <h2 className="text-2xl font-bold mb-6">
+                        {round.question ? "Modifica" : "Nuovo"} Round
+                    </h2>
 
-                <div className="flex flex-col gap-6">
-                    {/* Type Selection */}
-                    <div>
-                        <label className="label">Tipo di Round</label>
-                        <select
-                            className="input bg-black/40"
-                            value={formData.type}
-                            onChange={(e) => setFormData({ ...formData, type: e.target.value as RoundType })}
-                        >
-                            <option value="BUZZER">Buzzer (Domanda Aperta)</option>
-                            <option value="MULTIPLE_CHOICE">Risposta Multipla</option>
-                            <option value="TRUE_FALSE">Vero o Falso</option>
-                            <option value="LIST_GUESSING">List Guessing (Indovina la lista)</option>
-                        </select>
-                    </div>
+                    <div className="flex flex-col gap-6">
+                        {/* Type Selection */}
+                        <div>
+                            <label className="label">Tipo di Round</label>
+                            <select
+                                className="input bg-black/40"
+                                value={formData.type}
+                                onChange={(e) => setFormData({ ...formData, type: e.target.value as RoundType })}
+                            >
+                                <option value="BUZZER">Buzzer (Domanda Aperta)</option>
+                                <option value="MULTIPLE_CHOICE">Risposta Multipla</option>
+                                <option value="TRUE_FALSE">Vero o Falso</option>
+                                <option value="LIST_GUESSING">List Guessing (Indovina la lista)</option>
+                            </select>
+                        </div>
 
-                    {/* Question */}
-                    <div>
-                        <label className="label">Domanda</label>
-                        <textarea
-                            className="input bg-black/20"
-                            rows={2}
-                            placeholder="Inserisci la domanda..."
-                            value={formData.question}
-                            onChange={(e) => setFormData({ ...formData, question: e.target.value })}
-                        />
-                    </div>
-
-                    {/* Media Upload (All types) */}
-                    <div>
-                        <label className="label">Media (opzionale)</label>
-                        <div className="flex items-center gap-4">
-                            <input
-                                type="file"
-                                accept="audio/*,video/*,image/*"
-                                onChange={handleFileChange}
-                                className="input flex-1 bg-black/20"
-                                disabled={uploading}
+                        {/* Question */}
+                        <div>
+                            <label className="label">Domanda</label>
+                            <textarea
+                                className="input bg-black/20"
+                                rows={2}
+                                placeholder="Inserisci la domanda..."
+                                value={formData.question}
+                                onChange={(e) => setFormData({ ...formData, question: e.target.value })}
                             />
-                            {uploading && <span className="text-muted">Caricando...</span>}
                         </div>
-                        {formData.mediaUrl && (
-                            <div className="mt-2 flex items-center gap-2">
-                                <span className="text-secondary">✓ Media caricato ({formData.mediaType})</span>
-                                <button
-                                    onClick={() => setFormData({ ...formData, mediaUrl: undefined, mediaType: undefined })}
-                                    className="text-danger"
-                                >
-                                    Rimuovi
-                                </button>
+
+                        {/* Media Upload (All types) */}
+                        <div>
+                            <label className="label">Media (opzionale)</label>
+                            <div className="flex items-center gap-4">
+                                <input
+                                    type="file"
+                                    accept="audio/*,video/*,image/*"
+                                    onChange={handleFileChange}
+                                    className="input flex-1 bg-black/20"
+                                    disabled={uploading}
+                                />
+                                {uploading && <span className="text-muted">Caricando...</span>}
                             </div>
-                        )}
-                    </div>
-
-                    {/* TYPE SPECIFIC FIELDS */}
-
-                    {/* MULTIPLE CHOICE */}
-                    {formData.type === "MULTIPLE_CHOICE" && (
-                        <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/10">
-                            <label className="label">Opzioni di Risposta</label>
-                            {(formData.options || ["", "", "", ""]).map((opt, i) => (
-                                <div key={i} className="flex items-center gap-3">
-                                    <input
-                                        type="radio"
-                                        name="correctAnswer"
-                                        checked={formData.correctAnswer === opt && opt !== ""}
-                                        onChange={() => setFormData({ ...formData, correctAnswer: opt })}
-                                        disabled={!opt}
-                                        className="radio"
-                                    />
-                                    <input
-                                        type="text"
-                                        className="input flex-1 bg-black/20"
-                                        placeholder={`Opzione ${i + 1}`}
-                                        value={opt}
-                                        onChange={(e) => updateOption(i, e.target.value)}
-                                    />
-                                </div>
-                            ))}
-                            <p className="text-xs text-muted-foreground">Seleziona il pallino accanto alla risposta corretta.</p>
-                        </div>
-                    )}
-
-                    {/* TRUE / FALSE */}
-                    {formData.type === "TRUE_FALSE" && (
-                        <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/10">
-                            <label className="label">Risposta Corretta</label>
-                            <div className="flex gap-6">
-                                <label className="flex items-center gap-2 cursor-pointer p-3 rounded-lg border border-white/5 hover:bg-white/5 transition-colors">
-                                    <input
-                                        type="radio"
-                                        name="tfAnswer"
-                                        checked={formData.correctAnswer === "Vero"}
-                                        onChange={() => setFormData({ ...formData, correctAnswer: "Vero" })}
-                                        className="radio"
-                                    />
-                                    <span className="text-lg">Vero</span>
-                                </label>
-                                <label className="flex items-center gap-2 cursor-pointer p-3 rounded-lg border border-white/5 hover:bg-white/5 transition-colors">
-                                    <input
-                                        type="radio"
-                                        name="tfAnswer"
-                                        checked={formData.correctAnswer === "Falso"}
-                                        onChange={() => setFormData({ ...formData, correctAnswer: "Falso" })}
-                                        className="radio"
-                                    />
-                                    <span className="text-lg">Falso</span>
-                                </label>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* LIST GUESSING */}
-                    {formData.type === "LIST_GUESSING" && (
-                        <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/10">
-                            <div className="flex justify-between items-center">
-                                <label className="label">Lista Risposte (da indovinare)</label>
-                                <button type="button" onClick={addListAnswer} className="btn btn-sm btn-outline">+ Aggiungi</button>
-                            </div>
-                            {(formData.listAnswers || []).map((ans, i) => (
-                                <div key={i} className="flex gap-2">
-                                    <span className="w-8 flex items-center justify-center text-muted font-mono">{i + 1}.</span>
-                                    <input
-                                        type="text"
-                                        className="input flex-1 bg-black/20"
-                                        placeholder={`Risposta ${i + 1}`}
-                                        value={ans}
-                                        onChange={(e) => updateListAnswer(i, e.target.value)}
-                                    />
+                            {formData.mediaUrl && (
+                                <div className="mt-2 flex items-center gap-2">
+                                    <span className="text-secondary">✓ Media caricato ({formData.mediaType})</span>
                                     <button
-                                        type="button"
-                                        onClick={() => removeListAnswer(i)}
-                                        className="btn btn-sm btn-danger px-2"
+                                        onClick={() => setFormData({ ...formData, mediaUrl: undefined, mediaType: undefined })}
+                                        className="text-danger"
                                     >
-                                        ✕
+                                        Rimuovi
                                     </button>
                                 </div>
-                            ))}
-                            {(!formData.listAnswers || formData.listAnswers.length === 0) && (
-                                <p className="text-sm text-muted-foreground italic">Nessuna risposta aggiunta.</p>
                             )}
                         </div>
-                    )}
 
-                    {/* COMMON SETTINGS */}
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <label className="label">Punti</label>
-                            <input
-                                type="number"
-                                className="input bg-black/20"
-                                min={0}
-                                value={formData.points}
-                                onChange={(e) => setFormData({ ...formData, points: parseInt(e.target.value) || 0 })}
-                            />
+                        {/* TYPE SPECIFIC FIELDS */}
+
+                        {/* MULTIPLE CHOICE */}
+                        {formData.type === "MULTIPLE_CHOICE" && (
+                            <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/10">
+                                <label className="label">Opzioni di Risposta</label>
+                                {(formData.options || ["", "", "", ""]).map((opt, i) => (
+                                    <div key={i} className="flex items-center gap-3">
+                                        <input
+                                            type="radio"
+                                            name="correctAnswer"
+                                            checked={formData.correctAnswer === opt && opt !== ""}
+                                            onChange={() => setFormData({ ...formData, correctAnswer: opt })}
+                                            disabled={!opt}
+                                            className="radio"
+                                        />
+                                        <input
+                                            type="text"
+                                            className="input flex-1 bg-black/20"
+                                            placeholder={`Opzione ${i + 1}`}
+                                            value={opt}
+                                            onChange={(e) => updateOption(i, e.target.value)}
+                                        />
+                                    </div>
+                                ))}
+                                <p className="text-xs text-muted-foreground">Seleziona il pallino accanto alla risposta corretta.</p>
+                            </div>
+                        )}
+
+                        {/* TRUE / FALSE */}
+                        {formData.type === "TRUE_FALSE" && (
+                            <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/10">
+                                <label className="label">Risposta Corretta</label>
+                                <div className="flex gap-6">
+                                    <label className="flex items-center gap-2 cursor-pointer p-3 rounded-lg border border-white/5 hover:bg-white/5 transition-colors">
+                                        <input
+                                            type="radio"
+                                            name="tfAnswer"
+                                            checked={formData.correctAnswer === "Vero"}
+                                            onChange={() => setFormData({ ...formData, correctAnswer: "Vero" })}
+                                            className="radio"
+                                        />
+                                        <span className="text-lg">Vero</span>
+                                    </label>
+                                    <label className="flex items-center gap-2 cursor-pointer p-3 rounded-lg border border-white/5 hover:bg-white/5 transition-colors">
+                                        <input
+                                            type="radio"
+                                            name="tfAnswer"
+                                            checked={formData.correctAnswer === "Falso"}
+                                            onChange={() => setFormData({ ...formData, correctAnswer: "Falso" })}
+                                            className="radio"
+                                        />
+                                        <span className="text-lg">Falso</span>
+                                    </label>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* LIST GUESSING */}
+                        {formData.type === "LIST_GUESSING" && (
+                            <div className="space-y-3 p-4 bg-white/5 rounded-xl border border-white/10">
+                                <div className="flex justify-between items-center">
+                                    <label className="label">Lista Risposte (da indovinare)</label>
+                                    <button type="button" onClick={addListAnswer} className="btn btn-sm btn-outline">+ Aggiungi</button>
+                                </div>
+                                {(formData.listAnswers || []).map((ans, i) => (
+                                    <div key={i} className="flex gap-2">
+                                        <span className="w-8 flex items-center justify-center text-muted font-mono">{i + 1}.</span>
+                                        <input
+                                            type="text"
+                                            className="input flex-1 bg-black/20"
+                                            placeholder={`Risposta ${i + 1}`}
+                                            value={ans}
+                                            onChange={(e) => updateListAnswer(i, e.target.value)}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => removeListAnswer(i)}
+                                            className="btn btn-sm btn-danger px-2"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                ))}
+                                {(!formData.listAnswers || formData.listAnswers.length === 0) && (
+                                    <p className="text-sm text-muted-foreground italic">Nessuna risposta aggiunta.</p>
+                                )}
+                            </div>
+                        )}
+
+                        {/* COMMON SETTINGS */}
+                        <div className="grid grid-cols-3 gap-4">
+                            <div>
+                                <label className="label">Punti</label>
+                                <input
+                                    type="number"
+                                    className="input bg-black/20"
+                                    min={0}
+                                    value={formData.points}
+                                    onChange={(e) => setFormData({ ...formData, points: parseInt(e.target.value) || 0 })}
+                                />
+                            </div>
+                            <div>
+                                <label className="label">Penalità</label>
+                                <input
+                                    type="number"
+                                    className="input bg-black/20"
+                                    min={0}
+                                    value={formData.penalty}
+                                    onChange={(e) => setFormData({ ...formData, penalty: parseInt(e.target.value) || 0 })}
+                                />
+                            </div>
+                            <div>
+                                <label className="label">Timer (sec)</label>
+                                <input
+                                    type="number"
+                                    className="input bg-black/20"
+                                    min={0}
+                                    placeholder="∞"
+                                    value={formData.timeLimit || ""}
+                                    onChange={(e) => setFormData({ ...formData, timeLimit: parseInt(e.target.value) || undefined })}
+                                />
+                            </div>
                         </div>
-                        <div>
-                            <label className="label">Penalità</label>
+
+                        <div className="flex items-center gap-3">
                             <input
-                                type="number"
-                                className="input bg-black/20"
-                                min={0}
-                                value={formData.penalty}
-                                onChange={(e) => setFormData({ ...formData, penalty: parseInt(e.target.value) || 0 })}
+                                type="checkbox"
+                                id="allowRetry"
+                                checked={formData.allowRetry}
+                                onChange={(e) => setFormData({ ...formData, allowRetry: e.target.checked })}
+                                className="w-5 h-5 bg-black/20"
                             />
+                            <label htmlFor="allowRetry" className="cursor-pointer">
+                                {formData.type === "BUZZER" ? "Consenti risposta ad altri team dopo errore" : "Consenti tentativi multipli"}
+                            </label>
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
-                        <input
-                            type="checkbox"
-                            id="allowRetry"
-                            checked={formData.allowRetry}
-                            onChange={(e) => setFormData({ ...formData, allowRetry: e.target.checked })}
-                            className="w-5 h-5 bg-black/20"
-                        />
-                        <label htmlFor="allowRetry" className="cursor-pointer">
-                            {formData.type === "BUZZER" ? "Consenti risposta ad altri team dopo errore" : "Consenti tentativi multipli"}
-                        </label>
+                    {/* Actions */}
+                    <div className="flex gap-3 mt-8 pt-4 border-t border-white/10">
+                        <button onClick={onCancel} className="btn btn-outline flex-1">
+                            Annulla
+                        </button>
+                        <button
+                            onClick={() => {
+                                // Validation
+                                if (!formData.question.trim()) {
+                                    alert("Inserisci una domanda");
+                                    return;
+                                }
+                                if (formData.type === "MULTIPLE_CHOICE") {
+                                    const validOptions = formData.options?.filter((o) => o.trim()) || [];
+                                    if (validOptions.length < 2) {
+                                        alert("Inserisci almeno 2 opzioni di risposta");
+                                        return;
+                                    }
+                                    if (!formData.correctAnswer || !validOptions.includes(formData.correctAnswer)) {
+                                        alert("Seleziona la risposta corretta");
+                                        return;
+                                    }
+                                }
+                                if (formData.type === "TRUE_FALSE") {
+                                    if (!formData.correctAnswer) {
+                                        alert("Seleziona Vero o Falso");
+                                        return;
+                                    }
+                                }
+                                if (formData.type === "LIST_GUESSING") {
+                                    const validAnswers = formData.listAnswers?.filter((a) => a.trim()) || [];
+                                    if (validAnswers.length === 0) {
+                                        alert("Inserisci almeno una risposta nella lista");
+                                        return;
+                                    }
+                                }
+
+                                onSave(formData);
+                            }}
+                            className="btn btn-primary flex-1"
+                        >
+                            Salva Round
+                        </button>
                     </div>
                 </div>
 
-                {/* Actions */}
-                <div className="flex gap-3 mt-8 pt-4 border-t border-white/10">
-                    <button onClick={onCancel} className="btn btn-outline flex-1">
-                        Annulla
-                    </button>
-                    <button
-                        onClick={() => onSave(formData)}
-                        className="btn btn-primary flex-1"
-                        disabled={!formData.question.trim()}
-                    >
-                        Salva Round
-                    </button>
+                {/* PREVIEW SIDEBAR */}
+                <div className="hidden lg:block w-[400px] h-[90vh] card section-bg border-white/10 shadow-2xl overflow-hidden flex flex-col">
+                    <div className="p-4 border-b border-white/10 bg-black/20">
+                        <h3 className="font-bold text-center text-muted-foreground uppercase tracking-widest text-sm">
+                            Anteprima Live
+                        </h3>
+                    </div>
+                    <div className="flex-1 bg-black/50 p-4 overflow-y-auto flex items-center justify-center relative">
+                        {/* Simulated Screen */}
+                        <div className="w-full aspect-video bg-[#1a1a1a] rounded-lg shadow-lg overflow-hidden border border-white/5 relative flex flex-col">
+                            {/* Header */}
+                            <div className="bg-[#2a2a2a] p-2 flex justify-between items-center text-[8px] text-gray-400 border-b border-white/5">
+                                <span>Round 1</span>
+                                <span>{formData.type.replace("_", " ")}</span>
+                            </div>
+
+                            {/* Content */}
+                            <div className="flex-1 flex flex-col items-center justify-center p-4 text-center">
+                                {formData.mediaUrl && (
+                                    <div className="mb-2 w-full h-24 bg-black/40 rounded flex items-center justify-center text-xs text-muted-foreground">
+                                        [Media: {formData.mediaType}]
+                                    </div>
+                                )}
+
+                                <p className="text-sm font-bold text-white mb-4 line-clamp-3">
+                                    {formData.question || "Inserisci la domanda..."}
+                                </p>
+
+                                {/* Preview: Multiple Choice */}
+                                {formData.type === "MULTIPLE_CHOICE" && (
+                                    <div className="grid grid-cols-2 gap-1 w-full">
+                                        {(formData.options || ["A", "B", "C", "D"]).map((opt, i) => (
+                                            <div
+                                                key={i}
+                                                className={`p-1 text-[8px] rounded border text-center truncate ${opt === formData.correctAnswer ? 'border-green-500 bg-green-500/10' : 'border-gray-700 bg-gray-800'}`}
+                                            >
+                                                {opt || `Opzione ${i + 1}`}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {/* Preview: True/False */}
+                                {formData.type === "TRUE_FALSE" && (
+                                    <div className="flex gap-2 w-full justify-center">
+                                        <div className={`flex-1 p-2 rounded border text-center text-[10px] font-bold ${formData.correctAnswer === "Vero" ? 'border-green-500 bg-green-500/20 text-green-400' : 'border-gray-700 bg-gray-800 text-gray-500'}`}>
+                                            VERO
+                                        </div>
+                                        <div className={`flex-1 p-2 rounded border text-center text-[10px] font-bold ${formData.correctAnswer === "Falso" ? 'border-red-500 bg-red-500/20 text-red-400' : 'border-gray-700 bg-gray-800 text-gray-500'}`}>
+                                            FALSO
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Preview: List */}
+                                {formData.type === "LIST_GUESSING" && (
+                                    <div className="w-full flex flex-col gap-1">
+                                        {(formData.listAnswers || ["Risposta 1"]).slice(0, 5).map((ans, i) => (
+                                            <div key={i} className="w-full p-1 bg-gray-800 rounded border border-gray-700 flex text-[8px]">
+                                                <span className="w-4 text-center bg-gray-700 mr-2">{i + 1}</span>
+                                                <span className="text-gray-300">{ans || "..."}</span>
+                                            </div>
+                                        ))}
+                                        {(formData.listAnswers?.length || 0) > 5 && (
+                                            <div className="text-[8px] text-gray-500">... altri {formData.listAnswers!.length - 5}</div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

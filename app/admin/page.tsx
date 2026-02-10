@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Game } from "@/types/game";
+import { Game, Room } from "@/types/game";
 
 export default function AdminDashboard() {
     const router = useRouter();
     const [games, setGames] = useState<Game[]>([]);
+    const [rooms, setRooms] = useState<Room[]>([]);
     const [loading, setLoading] = useState(true);
     const [showNewGame, setShowNewGame] = useState(false);
     const [newGameName, setNewGameName] = useState("");
@@ -14,6 +15,7 @@ export default function AdminDashboard() {
 
     useEffect(() => {
         fetchGames();
+        fetchRooms();
     }, []);
 
     const fetchGames = async () => {
@@ -25,6 +27,27 @@ export default function AdminDashboard() {
             console.error("Error fetching games:", error);
         } finally {
             setLoading(false);
+        }
+    };
+
+    const fetchRooms = async () => {
+        try {
+            const res = await fetch("/api/rooms");
+            const data = await res.json();
+            setRooms(data);
+        } catch (error) {
+            console.error("Error fetching rooms:", error);
+        }
+    };
+
+    const deleteRoom = async (roomId: string) => {
+        if (!confirm("Sei sicuro di voler eliminare questa room?")) return;
+
+        try {
+            await fetch(`/api/rooms/${roomId}`, { method: "DELETE" });
+            setRooms(rooms.filter((r) => r.id !== roomId));
+        } catch (error) {
+            console.error("Error deleting room:", error);
         }
     };
 
@@ -85,12 +108,23 @@ export default function AdminDashboard() {
                         </h1>
                         <p className="text-muted-foreground text-lg">Gestisci le tue partite e avvia sessioni live</p>
                     </div>
-                    <button
-                        onClick={() => setShowNewGame(true)}
-                        className="btn btn-primary px-8 py-3 text-lg shadow-lg shadow-primary/20"
-                    >
-                        + Nuova Partita
-                    </button>
+                    <div className="flex gap-4">
+                        <button
+                            onClick={async () => {
+                                await fetch("/api/auth/logout", { method: "POST" });
+                                router.push("/admin/login");
+                            }}
+                            className="btn btn-outline px-6 py-3 text-lg border-white/10 hover:bg-white/5"
+                        >
+                            Logout
+                        </button>
+                        <button
+                            onClick={() => setShowNewGame(true)}
+                            className="btn btn-primary px-8 py-3 text-lg shadow-lg shadow-primary/20"
+                        >
+                            + Nuova Partita
+                        </button>
+                    </div>
                 </div>
 
                 {/* New Game Modal */}
@@ -127,6 +161,65 @@ export default function AdminDashboard() {
                                     </button>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Active Rooms Section */}
+                {rooms.length > 0 && (
+                    <div className="mb-12">
+                        <h2 className="text-2xl font-bold mb-6">🎮 Room Attive</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {rooms.map((room) => {
+                                const game = games.find((g) => g.id === room.gameId);
+                                const lastActivity = new Date(room.lastActivity);
+                                const now = new Date();
+                                const hoursSince = Math.floor((now.getTime() - lastActivity.getTime()) / (1000 * 60 * 60));
+
+                                return (
+                                    <div key={room.id} className="card glass hover:bg-white/5 transition-all group flex flex-col h-full border-white/5">
+                                        <div className="flex justify-between items-start mb-4">
+                                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent/20 to-secondary/20 flex items-center justify-center text-xl text-accent border border-white/5">
+                                                📡
+                                            </div>
+                                            <button
+                                                onClick={() => deleteRoom(room.id)}
+                                                className="text-muted-foreground hover:text-danger hover:bg-danger/10 p-2 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
+                                                title="Elimina Room"
+                                            >
+                                                🗑️
+                                            </button>
+                                        </div>
+
+                                        <div className="flex-1 mb-4">
+                                            <h3 className="text-lg font-bold mb-1 line-clamp-1" title={room.id}>
+                                                {room.id}
+                                            </h3>
+                                            <p className="text-sm text-muted-foreground mb-3">{game?.name || "Game non trovato"}</p>
+
+                                            <div className="flex flex-wrap gap-2 text-xs">
+                                                <span className="bg-white/5 px-2 py-1 rounded">
+                                                    👥 {room.players.length} player{room.players.length !== 1 ? "s" : ""}
+                                                </span>
+                                                <span className="bg-white/5 px-2 py-1 rounded">
+                                                    🏆 {room.teams.length} team{room.teams.length !== 1 ? "s" : ""}
+                                                </span>
+                                                <span className="bg-white/5 px-2 py-1 rounded">
+                                                    📍 Round {room.currentRoundIndex + 1}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div className="text-xs text-muted-foreground border-t border-white/5 pt-3">
+                                            {hoursSince < 1 ? (
+                                                <span className="text-green-500">🟢 Attiva ora</span>
+                                            ) : (
+                                                <span>🕒 {hoursSince}h fa</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     </div>
                 )}

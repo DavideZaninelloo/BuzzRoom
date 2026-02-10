@@ -33,6 +33,8 @@ export interface Room {
     players: Player[];
     buzzerState: BuzzerState;
     revealedAnswers: number[]; // Indices of revealed list answers
+    answeredPlayers: string[]; // IDs of players who have answered current round
+    lastActivity: string; // ISO timestamp of last room activity
 }
 
 export type RoomStatus =

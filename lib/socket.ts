@@ -166,6 +166,7 @@ export function initSocket(io: Server): void {
                 socket.to(roomId).emit("PLAYER_RECONNECTED", player);
                 console.log(`[Socket] Player ${player.name} successfully reconnected to room ${roomId}`);
             } else {
+                socket.emit("RECONNECT_FAILED", { message: "Player session not found or expired" });
                 console.log(`[Socket] Player ${playerId} not found in room ${roomId} for reconnect`);
             }
         });
@@ -198,9 +199,10 @@ export function initSocket(io: Server): void {
 
             console.log(`[Socket] Starting round ${room.currentRoundIndex + 1}: "${round.question}"`);
 
-            // Reset buzzer state and revealed answers for new round
+            // Reset buzzer state, revealed answers, and answered players for new round
             store.resetBuzzerState(roomId);
             store.resetRevealedAnswers(roomId);
+            store.resetAnsweredPlayers(roomId);
             store.updateRoom(roomId, { status: "ROUND_INTRO" });
 
             io.to(roomId).emit("ROUND_START", {
@@ -349,6 +351,8 @@ export function initSocket(io: Server): void {
                     status: "ROUND_INTRO",
                 });
                 store.resetBuzzerState(roomId);
+                store.resetAnsweredPlayers(roomId);
+                store.resetRevealedAnswers(roomId);
 
                 io.to(roomId).emit("ROUND_END", {});
                 io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
@@ -387,6 +391,15 @@ export function initSocket(io: Server): void {
                 return;
             }
 
+            // Check if player already answered this round
+            if (room.answeredPlayers.includes(playerId)) {
+                console.log(`[Socket] Player ${player.name} tried to answer again. Ignored.`);
+                return;
+            }
+
+            // Mark player as answered
+            store.addAnsweredPlayer(roomId, playerId);
+
             const game = store.getGame(room.gameId);
             if (!game) return;
 
@@ -401,7 +414,8 @@ export function initSocket(io: Server): void {
 
             if (isCorrect) {
                 store.updateTeamScore(roomId, player.teamId, round.points);
-                store.updateRoom(roomId, { status: "SCORING" });
+                // Keep status as it is (waiting for others or admin to proceed)
+                // store.updateRoom(roomId, { status: "SCORING" }); // Don't change status immediately for MC/TF
 
                 io.to(roomId).emit("ANSWER_CORRECT", { team: store.getTeam(roomId, player.teamId), points: round.points, player });
                 io.to(roomId).emit("SCORE_UPDATE", store.getRoom(roomId)?.teams);

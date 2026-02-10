@@ -23,6 +23,9 @@ app.prepare().then(async () => {
     store.setGames(games);
     console.log(`[Server] Loaded ${games.length} games from storage`);
 
+    // Load rooms into memory store
+    await store.loadRoomsFromStorage();
+
     const httpServer = createServer((req, res) => {
         handle(req, res);
     });

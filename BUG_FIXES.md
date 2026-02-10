@@ -191,3 +191,47 @@ const roomId = rawRoomId.toUpperCase(); // ALWAYS normalize
 ---
 
 **Tutti i bug critici sono stati risolti. Il gioco è ora completamente funzionante! 🎮**
+
+---
+
+### 7. **Risposte Duplicate in Round Multipli** 🔴 CRITICO
+
+**Problema:**
+- Nei round a risposta multipla (MC) e Vero/Falso (TF), i giocatori potevano inviare più risposte per lo stesso round.
+- Il server accettava tutte le risposte, potenzialmente cambiando il punteggio o creando stato inconsistente.
+- La UI non disabilitava i bottoni dopo il click.
+
+**Soluzione:**
+- **Server-side:** Aggiunto array `answeredPlayers` alla struttura `Room`.
+- Implementato controllo rigoroso: se `playerId` è in `answeredPlayers`, le nuove risposte vengono ignorate.
+- Reset di `answeredPlayers` ad ogni `START_ROUND`.
+- **Client-side:** Aggiunto stato locale `hasAnswered`.
+- Disabilitazione visuale e funzionale dei bottoni dopo la prima selezione.
+- Feedback immediato "RISPOSTA INVIATA" o icona clessidra.
+
+**File modificati:**
+- `types/game.ts`
+- `lib/store.ts`
+- `lib/socket.ts`
+- `app/play/[roomId]/page.tsx`
+
+---
+
+### 8. **Loop di Riconnessione Fallita** 🟡 ALTO
+
+**Problema:**
+- Se il server si riavviava, le sessioni socket in memoria andavano perse.
+- I client tentavano di riconnettersi all'infinito con un session ID non più valido per il server.
+- L'utente rimaneva bloccato in "Connessione..." senza possibilità di rientrare.
+
+**Soluzione:**
+- Implementato evento `RECONNECT_FAILED` dal server quando la sessione non è trovata.
+- Il client ascolta questo evento e:
+  1. Pulisce il `localStorage`
+  2. Resetta lo stato utente
+  3. Riporta l'utente alla schermata di inserimento nome per un nuovo join pulito.
+
+**File modificati:**
+- `lib/socket.ts`
+- `app/play/[roomId]/page.tsx`
+

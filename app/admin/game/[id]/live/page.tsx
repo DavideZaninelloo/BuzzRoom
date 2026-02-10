@@ -400,9 +400,52 @@ export default function LiveGameControl({
                     {/* Sidebar - Scoreboard & Players */}
                     <div className="flex flex-col gap-4">
                         <div className="card">
-                            <h3 className="font-bold mb-4">Classifica</h3>
+                            <h3 className="font-bold mb-4">Classifica (Audit)</h3>
                             {room.teams.length > 0 ? (
-                                <Scoreboard teams={room.teams} highlightTeamId={buzzWinner?.team.id} />
+                                <div className="space-y-4">
+                                    {/* Simple Scoreboard */}
+                                    <Scoreboard teams={room.teams} highlightTeamId={buzzWinner?.team.id} />
+
+                                    {/* Manual Adjustments */}
+                                    <div className="pt-4 border-t border-white/10">
+                                        <p className="text-xs font-bold text-muted-foreground uppercase mb-3">Correzione Punteggi</p>
+                                        <div className="grid gap-2">
+                                            {room.teams.map(team => (
+                                                <div key={team.id} className="flex items-center justify-between bg-white/5 p-2 rounded">
+                                                    <span className="font-bold text-sm truncate w-24" style={{ color: team.color }}>{team.name}</span>
+                                                    <div className="flex items-center gap-1">
+                                                        <button
+                                                            onClick={() => {
+                                                                if (confirm(`Togliere 1 punto a ${team.name}?`)) {
+                                                                    fetch(`/api/rooms/${roomId}`, {
+                                                                        method: "POST",
+                                                                        headers: { "Content-Type": "application/json" },
+                                                                        body: JSON.stringify({ action: "UPDATE_SCORE", teamId: team.id, points: -1 })
+                                                                    });
+                                                                }
+                                                            }}
+                                                            className="w-6 h-6 flex items-center justify-center rounded bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white transition-colors text-lg leading-none pb-1"
+                                                        >
+                                                            -
+                                                        </button>
+                                                        <button
+                                                            onClick={() => {
+                                                                fetch(`/api/rooms/${roomId}`, {
+                                                                    method: "POST",
+                                                                    headers: { "Content-Type": "application/json" },
+                                                                    body: JSON.stringify({ action: "UPDATE_SCORE", teamId: team.id, points: 1 })
+                                                                });
+                                                            }}
+                                                            className="w-6 h-6 flex items-center justify-center rounded bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white transition-colors text-lg leading-none pb-1"
+                                                        >
+                                                            +
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
                             ) : (
                                 <p className="text-muted text-sm">Nessuna squadra</p>
                             )}

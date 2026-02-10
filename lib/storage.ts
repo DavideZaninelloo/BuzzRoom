@@ -1,16 +1,17 @@
 // JSON Storage for games persistence
 import { Low } from "lowdb";
 import { JSONFile } from "lowdb/node";
-import { Game } from "../types/game";
+import { Game, Room } from "../types/game";
 import path from "path";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 
 interface DatabaseSchema {
     games: Game[];
+    rooms: Room[];
 }
 
 const dbPath = path.join(process.cwd(), "data", "games.json");
-const defaultData: DatabaseSchema = { games: [] };
+const defaultData: DatabaseSchema = { games: [], rooms: [] };
 
 let db: Low<DatabaseSchema> | null = null;
 
@@ -89,3 +90,64 @@ export async function getGame(gameId: string): Promise<Game | undefined> {
     await database.read();
     return database.data?.games.find((g) => g.id === gameId);
 }
+
+// Room storage functions
+let saveRoomDebounceTimer: NodeJS.Timeout | null = null;
+const pendingSaves = new Map<string, Room>();
+
+export async function saveRoom(room: Room): Promise<void> {
+    // Add to pending saves
+    pendingSaves.set(room.id, room);
+
+    // Clear existing timer
+    if (saveRoomDebounceTimer) {
+        clearTimeout(saveRoomDebounceTimer);
+    }
+
+    // Debounce: save after 2 seconds of no changes
+    saveRoomDebounceTimer = setTimeout(async () => {
+        const database = await getDb();
+        await database.read();
+
+        if (!database.data) {
+            database.data = defaultData;
+        }
+
+        // Process all pending saves
+        for (const [roomId, roomData] of pendingSaves.entries()) {
+            const existingIndex = database.data.rooms.findIndex((r) => r.id === roomId);
+            if (existingIndex !== -1) {
+                database.data.rooms[existingIndex] = roomData;
+            } else {
+                database.data.rooms.push(roomData);
+            }
+        }
+
+        await database.write();
+        console.log(`[Storage] Saved ${pendingSaves.size} room(s) to disk`);
+        pendingSaves.clear();
+    }, 2000);
+}
+
+export async function loadRooms(): Promise<Room[]> {
+    const database = await getDb();
+    await database.read();
+    return database.data?.rooms || [];
+}
+
+export async function deleteStoredRoom(roomId: string): Promise<boolean> {
+    const database = await getDb();
+    await database.read();
+
+    if (!database.data) return false;
+
+    const index = database.data.rooms.findIndex((r) => r.id === roomId);
+    if (index !== -1) {
+        database.data.rooms.splice(index, 1);
+        await database.write();
+        console.log(`[Storage] Deleted room ${roomId}`);
+        return true;
+    }
+    return false;
+}
+

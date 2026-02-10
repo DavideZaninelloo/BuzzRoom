@@ -5,6 +5,7 @@ import { useSocket } from "@/lib/useSocket";
 import { Room, Round, Player, Team, Game } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 import MediaPlayer from "@/components/MediaPlayer";
+import QRCode from "qrcode";
 
 export default function ScreenView({ params }: { params: Promise<{ roomId: string }> }) {
     const { roomId: rawRoomId } = use(params);
@@ -22,6 +23,21 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         points: number;
     } | null>(null);
     const [gameWinner, setGameWinner] = useState<Team | null>(null);
+    const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
+
+    // Generate QR Code on mount
+    useEffect(() => {
+        if (!roomId) return;
+        const joinUrl = `${window.location.protocol}//${window.location.host}/play/${roomId}`;
+        QRCode.toDataURL(joinUrl, {
+            width: 400,
+            margin: 2,
+            color: {
+                dark: "#ffffff",
+                light: "#00000000" // Transparent background
+            }
+        }).then(setQrCodeUrl);
+    }, [roomId]);
 
     // Auto-join room as observer when socket connects
     useEffect(() => {
@@ -118,7 +134,9 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     }, [socket, roomId, game]);
 
     const playSound = (type: string) => {
-        console.log(`[Sound] ${type}`);
+        // Play sound from public/sounds folder
+        const audio = new Audio(`/sounds/${type}.mp3`);
+        audio.play().catch(e => console.log("Audio play failed (user interaction needed first?):", e));
     };
 
     if (!room) {
@@ -157,42 +175,107 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         );
     }
 
+    // Timer Logic
+    const [timeLeft, setTimeLeft] = useState<number | null>(null);
+    const [progress, setProgress] = useState(100);
+
+    useEffect(() => {
+        if (!room?.timer) {
+            setTimeLeft(null);
+            setProgress(100);
+            return;
+        }
+
+        const updateTimer = () => {
+            const now = Date.now();
+            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
+            const totalDuration = room.timer!.duration * 1000;
+            const elapsed = totalDuration - (room.timer!.expiresAt - now);
+            const pct = Math.max(0, Math.min(100, (1 - elapsed / totalDuration) * 100));
+
+            setTimeLeft(remaining);
+            setProgress(pct);
+
+            if (remaining > 0) {
+                requestAnimationFrame(updateTimer);
+            }
+        };
+
+        requestAnimationFrame(updateTimer);
+    }, [room?.timer]);
+
     // Lobby Screen
     if (room.status === "LOBBY") {
         return (
-            <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[var(--background)] to-[var(--surface)] p-8">
-                <div className="text-center">
-                    <h1 className="text-6xl font-bold bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent mb-4">
-                        🎮 Quiz Game
+            <div className="min-h-screen flex bg-gradient-to-br from-[#0f172a] to-[#1e293b] p-8">
+                {/* Left Side: Instructions & QR */}
+                <div className="flex-1 flex flex-col items-center justify-center text-center border-r border-white/10 pr-8">
+                    <h1 className="text-7xl font-black bg-gradient-to-r from-primary via-accent to-secondary bg-clip-text text-transparent mb-6 animate-pulse-slow">
+                        Unisciti al Gioco!
                     </h1>
-                    <p className="text-2xl text-muted mb-8">In attesa dei giocatori...</p>
 
-                    <div className="flex flex-col gap-4 mb-12">
-                        <p className="text-xl">Room: <span className="font-bold text-primary">{roomId}</span></p>
-                        <p className="text-muted">
-                            {room.players.length} giocatori · {room.teams.length} squadre
-                        </p>
+                    <div className="card bg-white p-4 mb-8 shadow-[0_0_50px_rgba(255,255,255,0.1)] transform hover:scale-105 transition-transform duration-500">
+                        {qrCodeUrl ? (
+                            <img src={qrCodeUrl} alt="Join QR Code" className="w-[400px] h-[400px]" />
+                        ) : (
+                            <div className="w-[400px] h-[400px] animate-pulse bg-gray-200" />
+                        )}
                     </div>
 
-                    {room.teams.length > 0 && (
-                        <div className="max-w-md mx-auto">
-                            <h3 className="text-xl font-bold mb-4">Squadre</h3>
-                            <div className="flex flex-wrap gap-4 justify-center">
+                    <div className="flex flex-col gap-2">
+                        <p className="text-2xl text-muted-foreground">Scansiona per entrare</p>
+                        <p className="text-xl font-mono bg-black/20 px-4 py-2 rounded-lg border border-white/5">
+                            Room ID: <span className="text-primary font-bold">{roomId}</span>
+                        </p>
+                    </div>
+                </div>
+
+                {/* Right Side: Players & Teams */}
+                <div className="w-1/3 pl-8 flex flex-col">
+                    <div className="mb-8">
+                        <h2 className="text-3xl font-bold mb-4 border-b border-white/10 pb-2">
+                            Squadre <span className="text-muted-foreground text-xl">({room.teams.length})</span>
+                        </h2>
+                        {room.teams.length === 0 ? (
+                            <p className="text-muted-foreground italic">In attesa che le squadre vengano create...</p>
+                        ) : (
+                            <div className="grid grid-cols-1 gap-4">
                                 {room.teams.map((team) => (
                                     <div
                                         key={team.id}
-                                        className="card flex items-center gap-3 px-6 py-3"
-                                        style={{ borderLeft: `4px solid ${team.color}` }}
+                                        className="card p-4 flex justify-between items-center transform transition-all hover:translate-x-2"
+                                        style={{ borderLeft: `6px solid ${team.color}` }}
                                     >
-                                        <span className="font-bold">{team.name}</span>
-                                        <span className="text-muted">
-                                            ({room.players.filter((p) => p.teamId === team.id).length})
+                                        <span className="text-2xl font-bold">{team.name}</span>
+                                        <span className="text-xl px-3 py-1 bg-black/20 rounded-lg">
+                                            {room.players.filter((p) => p.teamId === team.id).length} 👤
                                         </span>
                                     </div>
                                 ))}
                             </div>
+                        )}
+                    </div>
+
+                    <div className="flex-1 overflow-auto">
+                        <h2 className="text-2xl font-bold mb-4 border-b border-white/10 pb-2">
+                            Giocatori <span className="text-muted-foreground text-lg">({room.players.length})</span>
+                        </h2>
+                        <div className="flex flex-wrap gap-2">
+                            {room.players.map((player) => {
+                                const team = room.teams.find(t => t.id === player.teamId);
+                                return (
+                                    <span
+                                        key={player.id}
+                                        className="px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm flex items-center gap-2"
+                                        style={team ? { borderColor: team.color } : {}}
+                                    >
+                                        <span className={`w-2 h-2 rounded-full ${player.isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+                                        {player.name}
+                                    </span>
+                                );
+                            })}
                         </div>
-                    )}
+                    </div>
                 </div>
             </div>
         );
@@ -228,6 +311,28 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
 
                 {/* Question */}
                 <div className="flex-1 flex flex-col items-center justify-center text-center">
+
+                    {/* TIMER BAR */}
+                    {room.timer && timeLeft !== null && room.status === "BUZZ_OPEN" && (
+                        <div className="w-full max-w-4xl mb-8 animate-fade-in">
+                            <div className="flex justify-between items-end mb-2">
+                                <span className="text-xl font-bold text-red-400 animate-pulse">
+                                    {timeLeft > 10 ? "⏳ TEMPO RIMASTE" : "⚠️ AFFRETTATI!"}
+                                </span>
+                                <span className="text-4xl font-mono font-black text-white">{timeLeft}s</span>
+                            </div>
+                            <div className="h-6 w-full bg-white/10 rounded-full overflow-hidden border border-white/20 shadow-[0_0_20px_rgba(0,0,0,0.5)]">
+                                <div
+                                    className={`h-full transition-all duration-100 ease-linear ${progress < 20 ? "bg-red-500 shadow-[0_0_15px_red]" :
+                                            progress < 50 ? "bg-orange-500" :
+                                                "bg-green-500"
+                                        }`}
+                                    style={{ width: `${progress}%` }}
+                                />
+                            </div>
+                        </div>
+                    )}
+
                     {buzzWinner ? (
                         /* Buzz Winner Display */
                         <div className="animate-fade-in">

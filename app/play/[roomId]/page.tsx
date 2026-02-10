@@ -21,6 +21,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const [buzzWinner, setBuzzWinner] = useState<{ player: Player; team: Team } | null>(null);
     const [myTeam, setMyTeam] = useState<Team | null>(null);
     const [isTeamLocked, setIsTeamLocked] = useState(false);
+    const [hasAnswered, setHasAnswered] = useState(false);
 
     // Join flow state
     const [step, setStep] = useState<"name" | "team" | "playing">("name");
@@ -84,9 +85,13 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     const team = updatedRoom.teams.find((t) => t.id === updatedPlayer.teamId);
                     setMyTeam(team || null);
                     setIsTeamLocked(updatedRoom.buzzerState?.lockedTeams?.includes(updatedPlayer.teamId) || false);
+
+                    if (updatedRoom.answeredPlayers?.includes(updatedPlayer.id)) {
+                        setHasAnswered(true);
+                    }
                 }
             }
-        }, []),
+        }, [player, roomId]),
         onEvent: useCallback((eventName: string, data: unknown) => {
             console.log(`[Player] 🎯 Event received: ${eventName}`, data);
             switch (eventName) {
@@ -96,6 +101,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     setCurrentRound(round);
                     setBuzzWinner(null);
                     setIsTeamLocked(false);
+                    setHasAnswered(false);
                     break;
                 case "BUZZ_OPEN":
                     console.log("[Player] 🔔 Buzzer opened!");
@@ -109,6 +115,18 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                 case "ANSWER_WRONG":
                     setBuzzWinner(null);
                     break;
+                case "TIMER_EXPIRED":
+                    console.log("[Player] ⏰ Timer Expired");
+                    // Optional: Visual feedback or vibration
+                    if (navigator.vibrate) navigator.vibrate(200);
+                    break;
+                case "RECONNECT_FAILED":
+                    console.error("[Player] Reconnect failed:", (data as { message: string }).message);
+                    localStorage.removeItem(`player_${roomId}`);
+                    setPlayer(null);
+                    setStep("name");
+                    hasJoinedRoom.current = false;
+                    break;
                 case "ERROR":
                     console.error("Socket error:", (data as { message: string }).message);
                     setError((data as { message: string }).message);
@@ -116,6 +134,35 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             }
         }, []),
     });
+
+    // Timer Logic
+    const [timeLeft, setTimeLeft] = useState<number | null>(null);
+    const [progress, setProgress] = useState(100);
+
+    useEffect(() => {
+        if (!room?.timer) {
+            setTimeLeft(null);
+            setProgress(100);
+            return;
+        }
+
+        const updateTimer = () => {
+            const now = Date.now();
+            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
+            const totalDuration = room.timer!.duration * 1000;
+            const elapsed = totalDuration - (room.timer!.expiresAt - now);
+            const pct = Math.max(0, Math.min(100, (1 - elapsed / totalDuration) * 100));
+
+            setTimeLeft(remaining);
+            setProgress(pct);
+
+            if (remaining > 0) {
+                requestAnimationFrame(updateTimer);
+            }
+        };
+
+        requestAnimationFrame(updateTimer);
+    }, [room?.timer]);
 
     // Auto-join/reconnect when socket connects
     useEffect(() => {
@@ -341,7 +388,8 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const roundType = currentRound?.type || "BUZZER";
 
     const handleSubmitAnswer = (answer: string) => {
-        if (!socket || !player) return;
+        if (!socket || !player || hasAnswered) return;
+        setHasAnswered(true);
         socket.emit("SUBMIT_ANSWER", { roomId, playerId: player.id, answer });
     };
 
@@ -423,8 +471,29 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             </div>
 
             {/* Main Interaction Area */}
-            <main className="flex-1 min-h-0 flex items-stretch p-3">
-                <div className="w-full flex flex-col items-center justify-center gap-3">
+            <main className="flex-1 min-h-0 flex items-stretch p-3 flex-col">
+
+                {/* TIMER BAR - Player View */}
+                {room?.timer && room.status === "BUZZ_OPEN" && (
+                    <div className="w-full mb-3 shrink-0">
+                        <div className="h-2 w-full bg-white/10 rounded-full overflow-hidden">
+                            <div
+                                className="h-full bg-white transition-all duration-100 ease-linear"
+                                style={{
+                                    width: `${Math.max(0, Math.min(100, (1 - (Date.now() - (room.timer.expiresAt - room.timer.duration * 1000)) / (room.timer.duration * 1000)) * 100))}%`,
+                                    backgroundColor: (room.timer.expiresAt - Date.now()) < 5000 ? "#ef4444" : "#22c55e"
+                                }}
+                            />
+                        </div>
+                        <div className="text-center mt-1">
+                            <span className="text-xs font-mono font-bold text-muted-foreground">
+                                {Math.max(0, Math.ceil((room.timer.expiresAt - Date.now()) / 1000))}s
+                            </span>
+                        </div>
+                    </div>
+                )}
+
+                <div className="w-full flex-1 flex flex-col items-center justify-center gap-3">
 
                     {/* BUZZER TYPE */}
                     {roundType === "BUZZER" && (
@@ -472,13 +541,13 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                                 <button
                                     key={i}
                                     onClick={() => handleSubmitAnswer(option)}
-                                    disabled={isGameEnd || room?.status === "SCORING"}
+                                    disabled={isGameEnd || room?.status === "SCORING" || hasAnswered}
                                     className={`
                                         rounded-2xl p-4 font-bold text-lg text-center
                                         transition-all duration-150 active:scale-95
                                         border-2 flex items-center justify-center
-                                        ${room?.status === "SCORING"
-                                            ? "bg-surface/50 border-white/10 text-muted-foreground cursor-not-allowed"
+                                        ${room?.status === "SCORING" || hasAnswered
+                                            ? "bg-surface/50 border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
                                             : i === 0 ? "bg-red-500/20 border-red-500/50 text-red-300 hover:bg-red-500/30 active:bg-red-500/40"
                                                 : i === 1 ? "bg-blue-500/20 border-blue-500/50 text-blue-300 hover:bg-blue-500/30 active:bg-blue-500/40"
                                                     : i === 2 ? "bg-yellow-500/20 border-yellow-500/50 text-yellow-300 hover:bg-yellow-500/30 active:bg-yellow-500/40"
@@ -497,31 +566,31 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                         <div className="w-full grid grid-cols-2 gap-4 max-h-[300px]">
                             <button
                                 onClick={() => handleSubmitAnswer("Vero")}
-                                disabled={isGameEnd || room?.status === "SCORING"}
+                                disabled={isGameEnd || room?.status === "SCORING" || hasAnswered}
                                 className={`
                                     rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
                                     transition-all duration-150 active:scale-95
                                     flex items-center justify-center
-                                    ${room?.status === "SCORING"
-                                        ? "bg-surface/50 border border-white/10 text-muted-foreground cursor-not-allowed"
+                                    ${room?.status === "SCORING" || hasAnswered
+                                        ? "bg-surface/50 border border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
                                         : "bg-gradient-to-b from-green-500 to-green-700 text-white shadow-[0_6px_0_#166534] active:shadow-none active:translate-y-1"}
                                 `}
                             >
-                                ✓ Vero
+                                {hasAnswered && !room?.status.includes("SCORING") ? "⏳" : "✓ VERO"}
                             </button>
                             <button
                                 onClick={() => handleSubmitAnswer("Falso")}
-                                disabled={isGameEnd || room?.status === "SCORING"}
+                                disabled={isGameEnd || room?.status === "SCORING" || hasAnswered}
                                 className={`
                                     rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
                                     transition-all duration-150 active:scale-95
                                     flex items-center justify-center
-                                    ${room?.status === "SCORING"
-                                        ? "bg-surface/50 border border-white/10 text-muted-foreground cursor-not-allowed"
+                                    ${room?.status === "SCORING" || hasAnswered
+                                        ? "bg-surface/50 border border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
                                         : "bg-gradient-to-b from-red-500 to-red-700 text-white shadow-[0_6px_0_#991b1b] active:shadow-none active:translate-y-1"}
                                 `}
                             >
-                                ✗ Falso
+                                {hasAnswered && !room?.status.includes("SCORING") ? "⏳" : "✗ FALSO"}
                             </button>
                         </div>
                     )}
