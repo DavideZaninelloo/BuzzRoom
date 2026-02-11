@@ -110,7 +110,10 @@ export async function saveRoom(room: Room): Promise<void> {
         await database.read();
 
         if (!database.data) {
-            database.data = defaultData;
+            database.data = { games: [], rooms: [] };
+        }
+        if (!database.data.rooms) {
+            database.data.rooms = [];
         }
 
         // Process all pending saves
@@ -132,14 +135,24 @@ export async function saveRoom(room: Room): Promise<void> {
 export async function loadRooms(): Promise<Room[]> {
     const database = await getDb();
     await database.read();
-    return database.data?.rooms || [];
+    if (!database.data) {
+        database.data = { games: [], rooms: [] };
+    }
+    return database.data.rooms || [];
 }
 
 export async function deleteStoredRoom(roomId: string): Promise<boolean> {
     const database = await getDb();
     await database.read();
 
-    if (!database.data) return false;
+    if (!database.data) {
+        database.data = { games: [], rooms: [] };
+        return false;
+    }
+    if (!database.data.rooms) {
+        database.data.rooms = [];
+        return false;
+    }
 
     const index = database.data.rooms.findIndex((r) => r.id === roomId);
     if (index !== -1) {
@@ -149,5 +162,45 @@ export async function deleteStoredRoom(roomId: string): Promise<boolean> {
         return true;
     }
     return false;
+}
+
+// Force immediate flush of pending saves (used for graceful shutdown)
+export async function flushPendingSaves(): Promise<void> {
+    // Clear debounce timer
+    if (saveRoomDebounceTimer) {
+        clearTimeout(saveRoomDebounceTimer);
+        saveRoomDebounceTimer = null;
+    }
+
+    // If no pending saves, nothing to do
+    if (pendingSaves.size === 0) {
+        return;
+    }
+
+    console.log(`[Storage] Flushing ${pendingSaves.size} pending save(s)...`);
+
+    const database = await getDb();
+    await database.read();
+
+    if (!database.data) {
+        database.data = { games: [], rooms: [] };
+    }
+    if (!database.data.rooms) {
+        database.data.rooms = [];
+    }
+
+    // Process all pending saves
+    for (const [roomId, roomData] of pendingSaves.entries()) {
+        const existingIndex = database.data.rooms.findIndex((r) => r.id === roomId);
+        if (existingIndex !== -1) {
+            database.data.rooms[existingIndex] = roomData;
+        } else {
+            database.data.rooms.push(roomData);
+        }
+    }
+
+    await database.write();
+    console.log(`[Storage] ✓ Flushed ${pendingSaves.size} room(s) to disk`);
+    pendingSaves.clear();
 }
 

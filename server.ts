@@ -3,7 +3,7 @@ import { createServer } from "http";
 import next from "next";
 import { Server } from "socket.io";
 import { initSocket } from "./lib/socket";
-import { initStorage, getGames } from "./lib/storage";
+import { initStorage, getGames, flushPendingSaves } from "./lib/storage";
 import { store } from "./lib/store";
 import { getLocalIP } from "./lib/network";
 
@@ -51,12 +51,40 @@ app.prepare().then(async () => {
 ╠══════════════════════════════════════════════════════════╣
 ║                                                          ║
 ║  Local:    http://localhost:${port}                        ║
-║  Network:  http://${localIP}:${port}                       
+║  Network:  http://${localIP}:${port}
 ║                                                          ║
-║  Admin:    http://${localIP}:${port}/admin                 
+║  Admin:    http://${localIP}:${port}/admin
 ║  Player:   Scan QR from Admin Dashboard                  ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝
     `);
     });
+
+    // Graceful shutdown handlers
+    const shutdown = async (signal: string) => {
+        console.log(`\n[Server] Received ${signal}, shutting down gracefully...`);
+
+        try {
+            // Flush pending saves before exit
+            await flushPendingSaves();
+            console.log("[Server] ✓ Pending saves flushed");
+        } catch (error) {
+            console.error("[Server] Error flushing saves:", error);
+        }
+
+        // Close HTTP server
+        httpServer.close(() => {
+            console.log("[Server] ✓ HTTP server closed");
+            process.exit(0);
+        });
+
+        // Force exit after 10 seconds if graceful shutdown fails
+        setTimeout(() => {
+            console.error("[Server] Forced shutdown after timeout");
+            process.exit(1);
+        }, 10000);
+    };
+
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+    process.on("SIGINT", () => shutdown("SIGINT"));
 });

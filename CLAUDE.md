@@ -183,10 +183,11 @@ Il pulsante BUZZ ha questi stati visivi:
 
 - **`types/game.ts`** → Tutti i tipi core:
   - `Game`, `Round` → Struttura partita
-  - `Room`, `RoomStatus` → Stato realtime
+  - `RoundType` → "BUZZER" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "LIST_GUESSING"
+  - `Room`, `RoomStatus` → Stato realtime (include timer, answeredPlayers, revealedAnswers)
   - `Team`, `Player` → Entità di gioco
-  - `BuzzerState` → Stato buzzer
-  - Socket payload types
+  - `BuzzerState` → Stato buzzer (include winnerTimestamp)
+  - Socket payload types (JOIN_ROOM, BUZZ, etc.)
 
 ### Frontend Routes
 
@@ -225,15 +226,117 @@ Per testare su più device:
 - **`PDR.md`** → Product Design Requirements (visione completa)
 - **`IMPLEMENTATION_GUIDE.md`** → Architettura e data model dettagliati
 - **`DEPLOYMENT.md`** → Opzioni di deploy (locale, Vercel, Railway)
+- **`CASE_STUDY.md`** → Case study tecnico del progetto
+- **`BUG_FIXES.md`** → 6 bug critici risolti (LEGGERE prima di modificare socket/room)
+- **`README.md`** → Overview del progetto per esterni
 
 ## Note Importanti
 
-- **Room IDs** sono sempre uppercase (normalizzati nel server)
+- **Room IDs** sono sempre uppercase (normalizzati ovunque: socket, API, client)
+- **Case sensitivity fix**: TUTTI i Room ID devono essere normalizzati con `.toUpperCase()` prima dell'uso
 - **Socket.io namespaces** non usati, tutto su default namespace
 - **CORS** aperto (`origin: "*"`) per sviluppo locale
 - **Server Authority**: client NON decide mai lo stato di gioco
-- **Buzzer Timing**: il server timestamp-based decidere first press (race condition safe)
+- **Buzzer Timing**: il server usa timestamp per decidere first press (race condition safe)
 - **allowRetry flag**: determina se altri team possono rispondere dopo errore
+- **useSocket dependencies**: NON creare infinite loops (vedi BUG_FIXES.md)
+- **Room cleanup**: lastActivity timestamp per rimuovere room inattive
+
+## Modalità di Gioco
+
+Il sistema supporta 4 tipi di round:
+
+### 1. BUZZER (Classico)
+- Player buzzano per rispondere
+- Risposta data a voce
+- Master conferma corretto/errato
+- Se errato + allowRetry: altri team possono rispondere
+
+### 2. MULTIPLE_CHOICE
+- Domanda con 2-4 opzioni
+- Player selezionano risposta dal telefono
+- Validazione automatica server-side
+- Timer opzionale
+
+### 3. TRUE_FALSE
+- Domanda Vero/Falso
+- Player selezionano dal telefono
+- Validazione automatica
+- Timer opzionale
+
+### 4. LIST_GUESSING
+- Lista di risposte da indovinare (es: "Top 10 film")
+- Player inviano risposte testuali
+- Master rivela risposte una alla volta
+- Punti per ogni risposta corretta
+
+## Hook Pattern: useSocket
+
+**IMPORTANTE**: L'hook `useSocket` gestisce la connessione Socket.io client-side. Pattern critico:
+
+```typescript
+// ❌ WRONG - causa infinite loop
+useEffect(() => {
+  socket.on('EVENT', handler);
+  return () => socket.off('EVENT', handler);
+}, [handler]); // handler ricreato ogni render
+
+// ✅ CORRECT - handler stabile
+const handleEvent = useCallback((data) => {
+  // logic here
+}, []); // dependencies solo se necessarie
+
+useEffect(() => {
+  socket.on('EVENT', handleEvent);
+  return () => socket.off('EVENT', handleEvent);
+}, [handleEvent]);
+```
+
+**Pitfall comuni:**
+- NON includere funzioni nelle dependencies se non necessario
+- Usa `useCallback` con dependencies vuote quando possibile
+- Per polling/timers, usa ref invece di state nelle dependencies
+- Vedi `BUG_FIXES.md` per dettagli su bug critici risolti
+
+## Sistema Timer
+
+Round possono avere timer opzionali:
+
+```typescript
+// Nel Round type
+timeLimit?: number; // secondi
+
+// Nel Room state
+timer?: {
+  duration: number;    // durata totale in ms
+  expiresAt: number;   // timestamp Unix di scadenza
+}
+```
+
+Pattern:
+1. Master avvia round con timer
+2. Server crea `timer` object e broadcast
+3. Client mostrano countdown basato su `expiresAt`
+4. Alla scadenza: server chiude automaticamente il round
+
+## Changelog System
+
+**OBBLIGATORIO**: Ogni modifica significativa richiede un changelog:
+
+```bash
+changelogs/
+  └── YYYY-MM-DD-feature-name.md
+```
+
+**Regole:**
+- File nuovo per ogni feature/fix/improvement
+- NON editare file esistenti
+- Formato: data ISO + descrizione breve
+- Contenuto: descrizione cambiamento, dettagli tecnici, impatto
+
+**Files esistenti:**
+- `BUG_FIXES.md` → 6 bug critici risolti (studiare prima di modificare socket/room logic)
+- `changelogs/2026-02-09-visual-game-modes.md` → Aggiunta UI per nuove modalità
 
 ## Modifiche Future
 
@@ -241,8 +344,9 @@ Quando aggiungi nuove feature:
 
 1. **Nuovi eventi Socket.io**: aggiungi in `lib/socket.ts` E documenta in `types/game.ts`
 2. **Nuovi stati Room**: aggiorna type `RoomStatus` e gestisci transizioni
-3. **Nuovi tipi Round**: aggiungi in `Round.type` (es: `MULTIPLE_CHOICE`)
+3. **Nuovi tipi Round**: aggiungi in `RoundType` union type
 4. **Media types**: espandi `mediaType` union type e aggiorna MediaPlayer
+5. **CREA CHANGELOG**: file in `changelogs/` con data e descrizione
 
 ## Troubleshooting Comuni
 
@@ -261,3 +365,14 @@ Quando aggiungi nuove feature:
 **Problema**: Media non caricano
 - File devono essere in `/public/uploads/`
 - Path deve essere `/uploads/...` (senza `public`)
+
+**Problema**: Socket connection loops infiniti
+- Verifica dependencies di useEffect nell'hook useSocket
+- NON includere funzioni callback ricreate ogni render
+- Usa useCallback con dependencies corrette
+- Consulta `BUG_FIXES.md` per esempi concreti
+
+**Problema**: Room persistente non trovata dopo restart
+- Room vengono salvate in JSON con lastActivity
+- Caricamento automatico all'avvio in `server.ts`
+- Verifica che `store.loadRoomsFromStorage()` sia chiamato

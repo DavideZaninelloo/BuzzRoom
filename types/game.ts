@@ -20,6 +20,7 @@ export interface Round {
     options?: string[];
     correctAnswer?: string;
     listAnswers?: string[];
+    timeLimit?: number; // Timer duration in seconds for the round
 }
 
 export type RoundType = "BUZZER" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "LIST_GUESSING";
@@ -35,6 +36,7 @@ export interface Room {
     revealedAnswers: number[]; // Indices of revealed list answers
     answeredPlayers: string[]; // IDs of players who have answered current round
     lastActivity: string; // ISO timestamp of last room activity
+    timer?: { duration: number; expiresAt: number }; // Active timer state
 }
 
 export type RoomStatus =

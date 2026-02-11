@@ -42,13 +42,22 @@ export default function LiveGameControl({
                 setRoom(data);
             });
 
-        const serverUrl = `${window.location.protocol}//${window.location.host}`;
-        const url = `${serverUrl}/play/${roomId}`;
-        setJoinUrl(url);
+        const fetchSystemInfo = async () => {
+            const res = await fetch("/api/system/info");
+            const data = await res.json();
+            const ip = data.ip || window.location.hostname;
+            const protocol = window.location.protocol;
+            const port = window.location.port ? `:${window.location.port}` : "";
 
-        import("qrcode").then((QRCode) => {
-            QRCode.toDataURL(url, { width: 300, margin: 2 }).then(setQrCode);
-        });
+            const url = `${protocol}//${ip}${port}/play/${roomId}`;
+            setJoinUrl(url);
+
+            import("qrcode").then((QRCode) => {
+                QRCode.toDataURL(url, { width: 300, margin: 2 }).then(setQrCode);
+            });
+        };
+
+        fetchSystemInfo();
     }, [roomId, gameId, router]);
 
     // Auto-join room as observer when socket connects

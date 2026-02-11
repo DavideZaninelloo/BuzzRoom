@@ -24,19 +24,34 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     } | null>(null);
     const [gameWinner, setGameWinner] = useState<Team | null>(null);
     const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
+    // Timer Logic
+    const [timeLeft, setTimeLeft] = useState<number | null>(null);
+    const [progress, setProgress] = useState(100);
 
     // Generate QR Code on mount
     useEffect(() => {
         if (!roomId) return;
-        const joinUrl = `${window.location.protocol}//${window.location.host}/play/${roomId}`;
-        QRCode.toDataURL(joinUrl, {
-            width: 400,
-            margin: 2,
-            color: {
-                dark: "#ffffff",
-                light: "#00000000" // Transparent background
-            }
-        }).then(setQrCodeUrl);
+
+        const fetchSystemInfo = async () => {
+            const res = await fetch("/api/system/info");
+            const data = await res.json();
+            const ip = data.ip || window.location.hostname;
+            const protocol = window.location.protocol;
+            const port = window.location.port ? `:${window.location.port}` : "";
+
+            const joinUrl = `${protocol}//${ip}${port}/play/${roomId}`;
+
+            QRCode.toDataURL(joinUrl, {
+                width: 400,
+                margin: 2,
+                color: {
+                    dark: "#ffffff",
+                    light: "#00000000" // Transparent background
+                }
+            }).then(setQrCodeUrl);
+        };
+
+        fetchSystemInfo();
     }, [roomId]);
 
     // Auto-join room as observer when socket connects
@@ -133,6 +148,31 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         };
     }, [socket, roomId, game]);
 
+    useEffect(() => {
+        if (!room?.timer) {
+            setTimeLeft(null);
+            setProgress(100);
+            return;
+        }
+
+        const updateTimer = () => {
+            const now = Date.now();
+            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
+            const totalDuration = room.timer!.duration * 1000;
+            const elapsed = totalDuration - (room.timer!.expiresAt - now);
+            const pct = Math.max(0, Math.min(100, (1 - elapsed / totalDuration) * 100));
+
+            setTimeLeft(remaining);
+            setProgress(pct);
+
+            if (remaining > 0) {
+                requestAnimationFrame(updateTimer);
+            }
+        };
+
+        requestAnimationFrame(updateTimer);
+    }, [room?.timer]);
+
     const playSound = (type: string) => {
         // Play sound from public/sounds folder
         const audio = new Audio(`/sounds/${type}.mp3`);
@@ -175,34 +215,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         );
     }
 
-    // Timer Logic
-    const [timeLeft, setTimeLeft] = useState<number | null>(null);
-    const [progress, setProgress] = useState(100);
 
-    useEffect(() => {
-        if (!room?.timer) {
-            setTimeLeft(null);
-            setProgress(100);
-            return;
-        }
-
-        const updateTimer = () => {
-            const now = Date.now();
-            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
-            const totalDuration = room.timer!.duration * 1000;
-            const elapsed = totalDuration - (room.timer!.expiresAt - now);
-            const pct = Math.max(0, Math.min(100, (1 - elapsed / totalDuration) * 100));
-
-            setTimeLeft(remaining);
-            setProgress(pct);
-
-            if (remaining > 0) {
-                requestAnimationFrame(updateTimer);
-            }
-        };
-
-        requestAnimationFrame(updateTimer);
-    }, [room?.timer]);
 
     // Lobby Screen
     if (room.status === "LOBBY") {
@@ -324,8 +337,8 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                             <div className="h-6 w-full bg-white/10 rounded-full overflow-hidden border border-white/20 shadow-[0_0_20px_rgba(0,0,0,0.5)]">
                                 <div
                                     className={`h-full transition-all duration-100 ease-linear ${progress < 20 ? "bg-red-500 shadow-[0_0_15px_red]" :
-                                            progress < 50 ? "bg-orange-500" :
-                                                "bg-green-500"
+                                        progress < 50 ? "bg-orange-500" :
+                                            "bg-green-500"
                                         }`}
                                     style={{ width: `${progress}%` }}
                                 />

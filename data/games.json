@@ -14,6 +14,67 @@
           "allowRetry": true
         }
       ]
+    },
+    {
+      "id": "66087c8f-86e9-4023-9ce6-0ca75b3faa05",
+      "name": "Cresima",
+      "createdAt": "2026-02-11T13:35:01.987Z",
+      "rounds": [
+        {
+          "id": "37042a9b-3e90-413b-8d43-476afbc82eef",
+          "type": "MULTIPLE_CHOICE",
+          "question": "Chi ha vinto il premio come miglior giocatore di calcio dell'anno 2025?",
+          "points": 10,
+          "penalty": 0,
+          "allowRetry": false,
+          "options": [
+            "Vinicius Jr",
+            "Ronaldo",
+            "Mbappe",
+            "Dembele"
+          ],
+          "correctAnswer": "Dembele",
+          "listAnswers": []
+        },
+        {
+          "id": "3d988b40-38dd-4161-ac7d-4a00e6c03c4c",
+          "type": "LIST_GUESSING",
+          "question": "Migliori giocatori al mondo",
+          "points": 10,
+          "penalty": 0,
+          "allowRetry": true,
+          "options": [
+            "",
+            "",
+            "",
+            ""
+          ],
+          "correctAnswer": "",
+          "listAnswers": [
+            "Ronaldo",
+            "Messi",
+            "Mbappe",
+            "Haaland"
+          ]
+        },
+        {
+          "id": "80973445-871e-4efd-bb14-3aa17d24d5cf",
+          "type": "TRUE_FALSE",
+          "question": "L'italia è forte a calcio",
+          "points": 10,
+          "penalty": 0,
+          "allowRetry": true,
+          "options": [
+            "",
+            "",
+            "",
+            ""
+          ],
+          "correctAnswer": "Falso",
+          "listAnswers": []
+        }
+      ]
     }
-  ]
+  ],
+  "rooms": []
 }

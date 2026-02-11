@@ -77,6 +77,13 @@ export const store = {
     },
 
     deleteRoom(roomId: string): boolean {
+        // Clear any active timer before deleting room to prevent memory leak
+        if (timerTimeouts.has(roomId)) {
+            clearTimeout(timerTimeouts.get(roomId));
+            timerTimeouts.delete(roomId);
+            console.log(`[Store] Cleared timer for room ${roomId} before deletion`);
+        }
+
         const deleted = rooms.delete(roomId);
         if (deleted) {
             storage.deleteStoredRoom(roomId);
@@ -410,5 +417,23 @@ export const store = {
             rooms.set(room.id, room);
         }
         console.log(`[Store] Loaded ${loadedRooms.length} room(s) from storage`);
+    },
+
+    // Cleanup timer if all players are disconnected (prevent resource waste)
+    cleanupTimerIfRoomEmpty(roomId: string): void {
+        const room = rooms.get(roomId);
+        if (!room) return;
+
+        // Check if ALL players are disconnected
+        const hasConnectedPlayers = room.players.some(p => p.isConnected);
+
+        if (!hasConnectedPlayers && room.players.length > 0) {
+            // All players disconnected, clear timer to save resources
+            if (timerTimeouts.has(roomId)) {
+                clearTimeout(timerTimeouts.get(roomId));
+                timerTimeouts.delete(roomId);
+                console.log(`[Store] Cleared timer for room ${roomId} (all players disconnected)`);
+            }
+        }
     },
 };

@@ -47,7 +47,23 @@ export function initSocket(io: Server): void {
             socket.join(roomId);
 
             // Send current room state to the new player
-            socket.emit("ROOM_STATE", store.getRoom(roomId));
+            const currentRoom = store.getRoom(roomId);
+            socket.emit("ROOM_STATE", currentRoom);
+
+            // If a round is in progress, also send the current round data
+            if (currentRoom && currentRoom.status !== "LOBBY" && currentRoom.status !== "GAME_END") {
+                const game = store.getGame(currentRoom.gameId);
+                if (game) {
+                    const round = game.rounds[currentRoom.currentRoundIndex];
+                    if (round) {
+                        console.log(`[Socket] Sending current round to joining player: "${round.question}"`);
+                        socket.emit("ROUND_START", {
+                            round,
+                            roundIndex: currentRoom.currentRoundIndex,
+                        });
+                    }
+                }
+            }
 
             // Notify others
             socket.to(roomId).emit("PLAYER_JOINED", player);
@@ -162,7 +178,24 @@ export function initSocket(io: Server): void {
 
             if (player) {
                 socket.join(roomId);
-                socket.emit("ROOM_STATE", store.getRoom(roomId));
+                const currentRoom = store.getRoom(roomId);
+                socket.emit("ROOM_STATE", currentRoom);
+
+                // If a round is in progress, also send the current round data
+                if (currentRoom && currentRoom.status !== "LOBBY" && currentRoom.status !== "GAME_END") {
+                    const game = store.getGame(currentRoom.gameId);
+                    if (game) {
+                        const round = game.rounds[currentRoom.currentRoundIndex];
+                        if (round) {
+                            console.log(`[Socket] Sending current round to reconnecting player: "${round.question}"`);
+                            socket.emit("ROUND_START", {
+                                round,
+                                roundIndex: currentRoom.currentRoundIndex,
+                            });
+                        }
+                    }
+                }
+
                 socket.to(roomId).emit("PLAYER_RECONNECTED", player);
                 console.log(`[Socket] Player ${player.name} successfully reconnected to room ${roomId}`);
             } else {
@@ -372,6 +405,22 @@ export function initSocket(io: Server): void {
 
             socket.join(roomId);
             socket.emit("ROOM_STATE", room);
+
+            // If a round is in progress, also send the current round data
+            if (room.status !== "LOBBY" && room.status !== "GAME_END") {
+                const game = store.getGame(room.gameId);
+                if (game) {
+                    const round = game.rounds[room.currentRoundIndex];
+                    if (round) {
+                        console.log(`[Socket] Sending current round to observer: "${round.question}"`);
+                        socket.emit("ROUND_START", {
+                            round,
+                            roundIndex: room.currentRoundIndex,
+                        });
+                    }
+                }
+            }
+
             console.log(`[Socket] Observer joined room ${roomId}`);
         });
 
@@ -452,6 +501,12 @@ export function initSocket(io: Server): void {
             const round = game.rounds[room.currentRoundIndex];
             if (!round || round.type !== "LIST_GUESSING") return;
 
+            // Check if answer was already revealed (prevent duplicate points)
+            if (room.revealedAnswers.includes(answerIndex)) {
+                console.log(`[Socket] Answer ${answerIndex} already revealed, ignoring duplicate reveal`);
+                return;
+            }
+
             // Reveal the answer
             store.revealAnswer(roomId, answerIndex);
 
@@ -481,6 +536,9 @@ export function initSocket(io: Server): void {
                 if (player) {
                     io.to(room.id).emit("PLAYER_DISCONNECTED", player);
                     console.log(`[Socket] Player ${player.name} disconnected from room ${room.id}`);
+
+                    // Cleanup timer if all players are now disconnected
+                    store.cleanupTimerIfRoomEmpty(room.id);
                 }
             }
             console.log(`[Socket] Client disconnected: ${socket.id}`);
