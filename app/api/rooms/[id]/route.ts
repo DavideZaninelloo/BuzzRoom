@@ -1,6 +1,8 @@
 // API Route to update room state (for polling-based updates)
 import { NextRequest, NextResponse } from "next/server";
 import { store } from "@/lib/store";
+import type { Server as SocketServer } from "socket.io";
+import { requireAdmin } from "@/lib/adminAuth";
 
 // POST - Perform room action (for polling mode)
 export async function POST(
@@ -12,6 +14,11 @@ export async function POST(
         const roomId = rawRoomId.toUpperCase(); // Normalize to uppercase
         const body = await request.json();
         const { action, playerId, teamId, playerName, teamName, color } = body;
+
+        if (action === "UPDATE_SCORE") {
+            const auth = requireAdmin(request);
+            if (auth) return auth;
+        }
 
         const room = store.getRoom(roomId);
         if (!room) {
@@ -60,6 +67,12 @@ export async function POST(
                         score: 0,
                     };
                     store.addTeam(roomId, team);
+                    if (playerId) {
+                        const player = store.getPlayer(roomId, playerId);
+                        if (player) {
+                            player.teamId = team.id;
+                        }
+                    }
                     return NextResponse.json({ team, room: store.getRoom(roomId) });
                 }
                 break;
@@ -68,9 +81,56 @@ export async function POST(
                 if (teamId && typeof body.points === "number") {
                     store.updateTeamScore(roomId, teamId, body.points);
                     // Notify everyone about the score update
-                    const io = (global as any).io;
+                    const io = (globalThis as typeof globalThis & { io?: SocketServer }).io;
                     if (io) {
                         io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+                    }
+                }
+                break;
+
+            case "SUBMIT_ANSWER":
+                if (playerId && typeof body.answer === "string") {
+                    const player = store.getPlayer(roomId, playerId);
+                    if (!player) {
+                        return NextResponse.json({ error: "Player not found" }, { status: 404 });
+                    }
+                    if (room.answeredPlayers.includes(playerId)) {
+                        return NextResponse.json({ room: store.getRoom(roomId) });
+                    }
+
+                    const game = store.getGame(room.gameId);
+                    if (!game) {
+                        return NextResponse.json({ error: "Game not found" }, { status: 404 });
+                    }
+
+                    const round = game.rounds[room.currentRoundIndex];
+                    if (!round) {
+                        return NextResponse.json({ error: "Round not found" }, { status: 404 });
+                    }
+
+                    if (round.type !== "MULTIPLE_CHOICE" && round.type !== "TRUE_FALSE") {
+                        return NextResponse.json({ error: "Round does not accept direct answers" }, { status: 400 });
+                    }
+
+                    if (["LOBBY", "ROUND_END", "GAME_END", "SCORING"].includes(room.status)) {
+                        return NextResponse.json({ error: "Round not accepting answers right now" }, { status: 400 });
+                    }
+
+                    if (room.answersOpenAt && Date.now() < room.answersOpenAt) {
+                        return NextResponse.json({ error: "Answers not open yet" }, { status: 400 });
+                    }
+
+                    if (!round.correctAnswer) {
+                        return NextResponse.json({ error: "Correct answer not configured" }, { status: 400 });
+                    }
+
+                    store.addAnsweredPlayer(roomId, playerId);
+
+                    const isCorrect = round.correctAnswer === body.answer;
+                    if (isCorrect) {
+                        store.updateTeamScore(roomId, player.teamId, round.points);
+                    } else if (round.penalty > 0) {
+                        store.updateTeamScore(roomId, player.teamId, -round.penalty);
                     }
                 }
                 break;

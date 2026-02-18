@@ -2,8 +2,9 @@
 
 import { useState, useEffect, use, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Image from "next/image";
 import { useSocket } from "@/lib/useSocket";
-import { Room, Game, Round, Player, Team } from "@/types/game";
+import { Room, Game, Player, Team } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 
 export default function LiveGameControl({
@@ -23,7 +24,6 @@ export default function LiveGameControl({
     const [room, setRoom] = useState<Room | null>(null);
     const [qrCode, setQrCode] = useState<string>("");
     const [joinUrl, setJoinUrl] = useState<string>("");
-    const [currentRound, setCurrentRound] = useState<Round | null>(null);
     const [buzzWinner, setBuzzWinner] = useState<{ player: Player; team: Team } | null>(null);
 
     useEffect(() => {
@@ -79,10 +79,12 @@ export default function LiveGameControl({
 
         socket.on("ROOM_STATE", (updatedRoom: Room) => {
             setRoom(updatedRoom);
+            if (!updatedRoom.buzzerState?.winnerId || ["ROUND_INTRO", "ROUND_END", "GAME_END"].includes(updatedRoom.status)) {
+                setBuzzWinner(null);
+            }
         });
 
-        socket.on("ROUND_START", ({ round }: { round: Round }) => {
-            setCurrentRound(round);
+        socket.on("ROUND_START", () => {
             setBuzzWinner(null);
         });
 
@@ -132,6 +134,10 @@ export default function LiveGameControl({
         if (socket && roomId) socket.emit("NEXT_ROUND", { roomId });
     };
 
+    const revealMedia = () => {
+        if (socket && roomId) socket.emit("REVEAL_MEDIA", { roomId });
+    };
+
     const revealAnswer = (answerIndex: number, teamId: string) => {
         if (socket && roomId) {
             socket.emit("REVEAL_ANSWER", { roomId, answerIndex, teamId });
@@ -155,6 +161,8 @@ export default function LiveGameControl({
     const isBuzzOpen = room.status === "BUZZ_OPEN";
     const isGameEnd = room.status === "GAME_END";
     const roundType = currentRoundData?.type || "BUZZER";
+    const hasMedia = Boolean(currentRoundData?.mediaUrl);
+    const isMediaRevealed = room.mediaRevealed ?? false;
 
     return (
         <div className="min-h-screen p-6">
@@ -226,7 +234,7 @@ export default function LiveGameControl({
                                     </p>
                                     {qrCode && (
                                         <div className="inline-block bg-white p-4 rounded-lg">
-                                            <img src={qrCode} alt="QR Code" className="w-48 h-48" />
+                                            <Image src={qrCode} alt="QR Code" width={192} height={192} className="w-48 h-48" unoptimized />
                                         </div>
                                     )}
                                     <p className="mt-4 text-sm text-muted break-all">{joinUrl}</p>
@@ -237,9 +245,9 @@ export default function LiveGameControl({
                             ) : currentRoundData ? (
                                 <div>
                                     <p className="text-lg mb-4">{currentRoundData.question}</p>
-                                    {currentRoundData.mediaUrl && (
+                                    {hasMedia && (
                                         <div className="mb-4 text-muted">
-                                            📎 Media: {currentRoundData.mediaType}
+                                            📎 Media: {currentRoundData.mediaType} · {isMediaRevealed ? "svelata" : "nascosta"}
                                         </div>
                                     )}
                                     <div className="flex gap-2 text-sm text-muted">
@@ -286,6 +294,18 @@ export default function LiveGameControl({
                         {!isLobby && !isGameEnd && (
                             <div className="card">
                                 <h3 className="font-bold mb-4">Controlli</h3>
+
+                                {hasMedia && (
+                                    <div className="mb-4">
+                                        <button
+                                            onClick={revealMedia}
+                                            disabled={isMediaRevealed}
+                                            className="btn btn-outline w-full"
+                                        >
+                                            {isMediaRevealed ? "✅ Media già mostrata" : "🎬 Mostra Media"}
+                                        </button>
+                                    </div>
+                                )}
 
                                 {/* BUZZER CONTROLS */}
                                 {roundType === "BUZZER" && (

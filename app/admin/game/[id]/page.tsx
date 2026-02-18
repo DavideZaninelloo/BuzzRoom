@@ -1,20 +1,9 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 import { Game, Round, RoundType } from "@/types/game";
-
-const TEAM_COLORS = [
-    "#ef4444", // Red
-    "#3b82f6", // Blue
-    "#22c55e", // Green
-    "#f59e0b", // Yellow
-    "#8b5cf6", // Purple
-    "#ec4899", // Pink
-    "#06b6d4", // Cyan
-    "#f97316", // Orange
-];
 
 export default function GameEditor({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params);
@@ -25,11 +14,7 @@ export default function GameEditor({ params }: { params: Promise<{ id: string }>
     const [editingRound, setEditingRound] = useState<Round | null>(null);
     const [showRoundModal, setShowRoundModal] = useState(false);
 
-    useEffect(() => {
-        fetchGame();
-    }, [id]);
-
-    const fetchGame = async () => {
+    const fetchGame = useCallback(async () => {
         try {
             const res = await fetch(`/api/games/${id}`);
             if (!res.ok) throw new Error("Game not found");
@@ -41,7 +26,11 @@ export default function GameEditor({ params }: { params: Promise<{ id: string }>
         } finally {
             setLoading(false);
         }
-    };
+    }, [id, router]);
+
+    useEffect(() => {
+        fetchGame();
+    }, [fetchGame]);
 
     const saveGame = async (updatedGame: Game) => {
         setSaving(true);

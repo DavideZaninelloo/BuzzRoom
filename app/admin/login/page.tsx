@@ -27,7 +27,7 @@ export default function LoginPage() {
             } else {
                 setError("Password errata");
             }
-        } catch (err) {
+        } catch {
             setError("Errore di connessione");
         } finally {
             setLoading(false);

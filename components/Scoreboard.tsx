@@ -16,7 +16,7 @@ export default function Scoreboard({ teams, highlightTeamId, compact = false }: 
         // Compact View (for mobile players)
         return (
             <div className="flex gap-2 pb-2 overflow-x-auto no-scrollbar snap-x">
-                {sortedTeams.map((team, index) => (
+                {sortedTeams.map((team) => (
                     <div
                         key={team.id}
                         className={`

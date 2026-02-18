@@ -1,9 +1,10 @@
 // API Route for Games CRUD
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
-import { Game, Round } from "@/types/game";
+import { Game } from "@/types/game";
 import * as storage from "@/lib/storage";
 import { store } from "@/lib/store";
+import { requireAdmin } from "@/lib/adminAuth";
 
 // GET - List all games
 export async function GET() {
@@ -19,6 +20,9 @@ export async function GET() {
 // POST - Create a new game
 export async function POST(request: NextRequest) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         const body = await request.json();
         const { name, rounds } = body;
 

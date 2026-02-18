@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import { store } from "@/lib/store";
 import * as storage from "@/lib/storage";
 import QRCode from "qrcode";
+import { requireAdmin } from "@/lib/adminAuth";
 
 // Helper to get the base URL from request
 function getBaseUrl(request: NextRequest): string {
@@ -20,6 +21,9 @@ function getBaseUrl(request: NextRequest): string {
 // POST - Create a new room for a game
 export async function POST(request: NextRequest) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         const body = await request.json();
         const { gameId } = body;
 
@@ -33,8 +37,17 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Game not found" }, { status: 404 });
         }
 
-        // Generate room ID (short, easy to type)
-        const roomId = uuidv4().substring(0, 6).toUpperCase();
+        // Generate room ID (short, easy to type) with collision check
+        let roomId = "";
+        let attempts = 0;
+        do {
+            roomId = uuidv4().substring(0, 6).toUpperCase();
+            attempts += 1;
+        } while (store.getRoom(roomId) && attempts < 10);
+
+        if (store.getRoom(roomId)) {
+            return NextResponse.json({ error: "Failed to generate unique room ID" }, { status: 500 });
+        }
 
         console.log(`[API] Creating room with ID: ${roomId} for game: ${gameId}`);
 

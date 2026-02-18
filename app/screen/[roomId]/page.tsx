@@ -2,6 +2,7 @@
 
 import { useState, useEffect, use, useRef } from "react";
 import { useSocket } from "@/lib/useSocket";
+import Image from "next/image";
 import { Room, Round, Player, Team, Game } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 import MediaPlayer from "@/components/MediaPlayer";
@@ -24,9 +25,16 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     } | null>(null);
     const [gameWinner, setGameWinner] = useState<Team | null>(null);
     const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
+    const lastRoundIndexRef = useRef<number | null>(null);
     // Timer Logic
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
     const [progress, setProgress] = useState(100);
+
+    const playSound = (type: string) => {
+        // Play sound from public/sounds folder
+        const audio = new Audio(`/sounds/${type}.mp3`);
+        audio.play().catch(e => console.log("Audio play failed (user interaction needed first?):", e));
+    };
 
     // Generate QR Code on mount
     useEffect(() => {
@@ -81,19 +89,6 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                 buzzerOpen: updatedRoom.buzzerState?.isOpen,
             });
             setRoom(updatedRoom);
-            // Fetch game data if we don't have it
-            if (!game && updatedRoom.gameId) {
-                fetch(`/api/games/${updatedRoom.gameId}`)
-                    .then((res) => res.json())
-                    .then((gameData) => {
-                        setGame(gameData);
-                        if (gameData.rounds[updatedRoom.currentRoundIndex]) {
-                            setCurrentRound(gameData.rounds[updatedRoom.currentRoundIndex]);
-                        }
-                    });
-            } else if (game) {
-                setCurrentRound(game.rounds[updatedRoom.currentRoundIndex] || null);
-            }
         });
 
         socket.on("ROUND_START", ({ round }: { round: Round }) => {
@@ -146,13 +141,73 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             socket.off("ANSWER_REVEALED");
             socket.off("GAME_END");
         };
-    }, [socket, roomId, game]);
+    }, [socket, roomId]);
+
+    useEffect(() => {
+        if (!room) return;
+
+        let clearId: ReturnType<typeof setTimeout> | null = null;
+
+        if (lastRoundIndexRef.current !== room.currentRoundIndex) {
+            lastRoundIndexRef.current = room.currentRoundIndex;
+            clearId = setTimeout(() => {
+                setLastAnswer(null);
+                setBuzzWinner(null);
+            }, 0);
+        }
+
+        let cancelled = false;
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+        const scheduleSetRound = (roundToSet: Round | null) => {
+            timeoutId = setTimeout(() => setCurrentRound(roundToSet), 0);
+        };
+
+        if (room.status === "LOBBY") {
+            scheduleSetRound(null);
+            return () => {
+                cancelled = true;
+                if (timeoutId) clearTimeout(timeoutId);
+            };
+        }
+
+        if (!game || game.id !== room.gameId) {
+            fetch(`/api/games/${room.gameId}`)
+                .then((res) => res.json())
+                .then((gameData: Game) => {
+                    if (cancelled) return;
+                    setGame(gameData);
+                    const idx = room.currentRoundIndex;
+                    const nextRound = gameData.rounds[idx] || null;
+                    if (nextRound?.id !== currentRound?.id) {
+                        scheduleSetRound(nextRound);
+                    }
+                })
+                .catch(() => {
+                    // Ignore fetch errors for now; socket events still update round
+                });
+        } else {
+            const idx = room.currentRoundIndex;
+            const nextRound = game.rounds[idx] || null;
+            if (nextRound?.id !== currentRound?.id) {
+                scheduleSetRound(nextRound);
+            }
+        }
+
+        return () => {
+            cancelled = true;
+            if (timeoutId) clearTimeout(timeoutId);
+            if (clearId) clearTimeout(clearId);
+        };
+    }, [room, game, currentRound?.id]);
 
     useEffect(() => {
         if (!room?.timer) {
-            setTimeLeft(null);
-            setProgress(100);
-            return;
+            const id = setTimeout(() => {
+                setTimeLeft(null);
+                setProgress(100);
+            }, 0);
+            return () => clearTimeout(id);
         }
 
         const updateTimer = () => {
@@ -172,12 +227,6 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
 
         requestAnimationFrame(updateTimer);
     }, [room?.timer]);
-
-    const playSound = (type: string) => {
-        // Play sound from public/sounds folder
-        const audio = new Audio(`/sounds/${type}.mp3`);
-        audio.play().catch(e => console.log("Audio play failed (user interaction needed first?):", e));
-    };
 
     if (!room) {
         return (
@@ -229,7 +278,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
 
                     <div className="card bg-white p-4 mb-8 shadow-[0_0_50px_rgba(255,255,255,0.1)] transform hover:scale-105 transition-transform duration-500">
                         {qrCodeUrl ? (
-                            <img src={qrCodeUrl} alt="Join QR Code" className="w-[400px] h-[400px]" />
+                            <Image src={qrCodeUrl} alt="Join QR Code" width={400} height={400} className="w-[400px] h-[400px]" unoptimized />
                         ) : (
                             <div className="w-[400px] h-[400px] animate-pulse bg-gray-200" />
                         )}
@@ -296,6 +345,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
 
     // Helper: Determine round type
     const roundType = currentRound?.type || "BUZZER";
+    const showMedia = Boolean(currentRound?.mediaUrl) && Boolean(room.mediaRevealed);
     const MC_COLORS = ["#ef4444", "#3b82f6", "#eab308", "#22c55e"];
 
     // Main Game Screen
@@ -346,45 +396,49 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                         </div>
                     )}
 
-                    {buzzWinner ? (
-                        /* Buzz Winner Display */
-                        <div className="animate-fade-in">
-                            <p className="text-2xl text-muted mb-4">HA BUZZATO!</p>
-                            <p
-                                className="text-6xl font-bold mb-4"
-                                style={{ color: buzzWinner.team.color }}
-                            >
-                                {buzzWinner.player.name}
-                            </p>
-                            <p className="text-3xl" style={{ color: buzzWinner.team.color }}>
-                                {buzzWinner.team.name}
-                            </p>
+                    {(buzzWinner || lastAnswer) && (
+                        <div className="animate-fade-in mb-6">
+                            {buzzWinner ? (
+                                <>
+                                    <p className="text-lg text-muted mb-2">HA BUZZATO!</p>
+                                    <p
+                                        className="text-4xl font-bold"
+                                        style={{ color: buzzWinner.team.color }}
+                                    >
+                                        {buzzWinner.player.name}
+                                    </p>
+                                    <p className="text-2xl" style={{ color: buzzWinner.team.color }}>
+                                        {buzzWinner.team.name}
+                                    </p>
+                                </>
+                            ) : (
+                                <>
+                                    <p
+                                        className="text-6xl mb-2"
+                                        style={{ color: lastAnswer.correct ? "var(--secondary)" : "var(--danger)" }}
+                                    >
+                                        {lastAnswer.correct ? "✓" : "✗"}
+                                    </p>
+                                    <p className="text-3xl font-bold" style={{ color: lastAnswer.team.color }}>
+                                        {lastAnswer.team.name}
+                                    </p>
+                                    <p className="text-xl mt-2">
+                                        {lastAnswer.correct
+                                            ? `+${lastAnswer.points} punti`
+                                            : lastAnswer.points > 0
+                                                ? `-${lastAnswer.points} punti`
+                                                : "Sbagliato!"}
+                                    </p>
+                                </>
+                            )}
                         </div>
-                    ) : lastAnswer ? (
-                        /* Answer Result Display */
-                        <div className="animate-fade-in">
-                            <p
-                                className="text-8xl mb-4"
-                                style={{ color: lastAnswer.correct ? "var(--secondary)" : "var(--danger)" }}
-                            >
-                                {lastAnswer.correct ? "✓" : "✗"}
-                            </p>
-                            <p className="text-4xl font-bold" style={{ color: lastAnswer.team.color }}>
-                                {lastAnswer.team.name}
-                            </p>
-                            <p className="text-2xl mt-4">
-                                {lastAnswer.correct
-                                    ? `+${lastAnswer.points} punti`
-                                    : lastAnswer.points > 0
-                                        ? `-${lastAnswer.points} punti`
-                                        : "Sbagliato!"}
-                            </p>
-                        </div>
-                    ) : currentRound ? (
+                    )}
+
+                    {currentRound ? (
                         /* Question Display — changes by type */
                         <div className="animate-fade-in w-full max-w-4xl">
                             {/* Media (if any) */}
-                            {currentRound.mediaUrl && (
+                            {showMedia && (
                                 <div className="mb-8">
                                     <MediaPlayer round={currentRound} autoplay />
                                 </div>

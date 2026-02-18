@@ -37,6 +37,8 @@ export interface Room {
     answeredPlayers: string[]; // IDs of players who have answered current round
     lastActivity: string; // ISO timestamp of last room activity
     timer?: { duration: number; expiresAt: number }; // Active timer state
+    answersOpenAt?: number; // Epoch ms when MC/TF answers can be shown/accepted
+    mediaRevealed?: boolean; // Whether round media is visible on the screen
 }
 
 export type RoomStatus =

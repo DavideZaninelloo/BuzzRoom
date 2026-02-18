@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require('fs');
 const path = require('path');
 
@@ -51,20 +52,6 @@ function generateTone(freq, durationSec, volume = 0.5) {
     for (let i = 0; i < numSamples; i++) {
         const t = i / sampleRate;
         const value = Math.sin(2 * Math.PI * freq * t) * volume;
-        const pcm = Math.max(-32768, Math.min(32767, value * 32768));
-        buffer.writeInt16LE(pcm, i * 2);
-    }
-    return buffer;
-}
-
-// Generate Noise
-function generateNoise(durationSec, volume = 0.5) {
-    const sampleRate = 44100;
-    const numSamples = sampleRate * durationSec;
-    const buffer = Buffer.alloc(numSamples * 2);
-
-    for (let i = 0; i < numSamples; i++) {
-        const value = (Math.random() * 2 - 1) * volume;
         const pcm = Math.max(-32768, Math.min(32767, value * 32768));
         buffer.writeInt16LE(pcm, i * 2);
     }

@@ -24,7 +24,7 @@ export default function BuzzButton({
         if (typeof navigator !== "undefined" && navigator.vibrate) {
             try {
                 navigator.vibrate(200);
-            } catch (e) {
+            } catch {
                 // Ignore vibration errors
             }
         }

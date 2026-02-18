@@ -236,7 +236,12 @@ export function initSocket(io: Server): void {
             store.resetBuzzerState(roomId);
             store.resetRevealedAnswers(roomId);
             store.resetAnsweredPlayers(roomId);
-            store.updateRoom(roomId, { status: "ROUND_INTRO" });
+            const answersOpenAt = Date.now() + 1500;
+            store.updateRoom(roomId, {
+                status: "ROUND_INTRO",
+                answersOpenAt,
+                mediaRevealed: false,
+            });
 
             io.to(roomId).emit("ROUND_START", {
                 round,
@@ -331,14 +336,19 @@ export function initSocket(io: Server): void {
 
             // If allowRetry is enabled, reopen buzzer for other teams
             if (round?.allowRetry) {
-                // Reopen buzzer but keep locked teams
-                const updatedRoom = store.getRoom(roomId);
-                if (updatedRoom) {
-                    updatedRoom.buzzerState.isOpen = true;
-                    updatedRoom.buzzerState.winnerId = undefined;
-                    updatedRoom.buzzerState.winnerTeamId = undefined;
-                    updatedRoom.status = "BUZZ_OPEN";
+                // Reopen buzzer but keep locked teams (persist to storage)
+                const updatedRoom = store.updateRoom(roomId, {
+                    status: "BUZZ_OPEN",
+                    buzzerState: {
+                        ...room.buzzerState,
+                        isOpen: true,
+                        winnerId: undefined,
+                        winnerTeamId: undefined,
+                        winnerTimestamp: undefined,
+                    },
+                });
 
+                if (updatedRoom) {
                     io.to(roomId).emit("BUZZ_OPEN", { lockedTeams: updatedRoom.buzzerState.lockedTeams });
                     io.to(roomId).emit("ROOM_STATE", updatedRoom);
                 }
@@ -382,6 +392,8 @@ export function initSocket(io: Server): void {
                 store.updateRoom(roomId, {
                     currentRoundIndex: nextIndex,
                     status: "ROUND_INTRO",
+                    answersOpenAt: undefined,
+                    mediaRevealed: false,
                 });
                 store.resetBuzzerState(roomId);
                 store.resetAnsweredPlayers(roomId);
@@ -440,6 +452,27 @@ export function initSocket(io: Server): void {
                 return;
             }
 
+            const game = store.getGame(room.gameId);
+            if (!game) return;
+
+            const round = game.rounds[room.currentRoundIndex];
+            if (!round) return;
+
+            if (round.type !== "MULTIPLE_CHOICE" && round.type !== "TRUE_FALSE") {
+                socket.emit("ERROR", { message: "Round does not accept direct answers" });
+                return;
+            }
+
+            if (["LOBBY", "ROUND_END", "GAME_END", "SCORING"].includes(room.status)) {
+                socket.emit("ERROR", { message: "Round not accepting answers right now" });
+                return;
+            }
+
+            if (room.answersOpenAt && Date.now() < room.answersOpenAt) {
+                socket.emit("ERROR", { message: "Answers not open yet" });
+                return;
+            }
+
             // Check if player already answered this round
             if (room.answeredPlayers.includes(playerId)) {
                 console.log(`[Socket] Player ${player.name} tried to answer again. Ignored.`);
@@ -449,11 +482,10 @@ export function initSocket(io: Server): void {
             // Mark player as answered
             store.addAnsweredPlayer(roomId, playerId);
 
-            const game = store.getGame(room.gameId);
-            if (!game) return;
-
-            const round = game.rounds[room.currentRoundIndex];
-            if (!round) return;
+            if (!round.correctAnswer) {
+                socket.emit("ERROR", { message: "Correct answer not configured" });
+                return;
+            }
 
             const team = store.getTeam(roomId, player.teamId);
             if (!team) return;
@@ -525,6 +557,31 @@ export function initSocket(io: Server): void {
             io.to(roomId).emit("ROOM_STATE", updatedRoom);
 
             console.log(`[Socket] Answer #${answerIndex + 1} revealed! Team ${team?.name} +${round.points}`);
+        });
+
+        // Admin reveals media on screen
+        socket.on("REVEAL_MEDIA", (payload: AdminPayload) => {
+            const { roomId } = payload;
+            const room = store.getRoom(roomId);
+
+            if (!room) {
+                socket.emit("ERROR", { message: "Room not found" });
+                return;
+            }
+
+            const game = store.getGame(room.gameId);
+            if (!game) return;
+
+            const round = game.rounds[room.currentRoundIndex];
+            if (!round || !round.mediaUrl) {
+                socket.emit("ERROR", { message: "No media to reveal in this round" });
+                return;
+            }
+
+            const updatedRoom = store.revealMedia(roomId);
+            if (updatedRoom) {
+                io.to(roomId).emit("ROOM_STATE", updatedRoom);
+            }
         });
 
         // Handle disconnection

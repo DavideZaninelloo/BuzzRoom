@@ -1,60 +1,129 @@
-# Manuel Games 🎮
+# Manuel Games
 
-> A professional, real-time multiplayer quiz platform built for the modern living room.
+Piattaforma quiz multiplayer in tempo reale: un host controlla la partita, i giocatori usano il telefono come controller, il tutto sincronizzato su uno schermo principale.
 
-**Manuel Games** transforms any gathering into a TV-style game show. One host controls the flow, while players use their phones as buzzers and answer pads, all synchronized in real-time on a main shared screen.
+**Stack**: Next.js, Socket.io, Tailwind, LowDB
 
-![Project Status](https://img.shields.io/badge/Status-Active_Development-green)
-![Tech Stack](https://img.shields.io/badge/Stack-Next.js_|_Socket.io_|_Tailwind-blue)
+## Requisiti (PC nuovo, senza niente installato)
 
-## ✨ Features
+1. **Node.js LTS (18+ o 20+)** con npm incluso.
+   - Scarica l'installer ufficiale oppure usa il package manager del tuo sistema.
+2. **Git** (solo se vuoi clonare la repo via terminale).
+3. **Rete Wi‑Fi condivisa**: PC + telefoni devono stare sulla stessa rete per giocare insieme.
 
-- **📱 Mobile-First Controllers**: Players join via QR code. No app download required.
-- **⚡ Real-Time Latency**: Instant feedback buzzers (<50ms latency).
-- **🖥️ Big Screen Mode**: Dedicated projector/TV view with animations and live leaderboards.
-- **🛠️ Admin Dashboard**: Full control over questions, scoring, and game state.
-- **🔄 Session Persistence**: Games survive server restarts.
+Link utili:
+- [Node.js](https://nodejs.org/)
+- [Git](https://git-scm.com/)
 
-## 📚 Documentation
+## Installazione guidata per sistema operativo
 
-For a deep dive into how this was built, including the technical challenges we solved (like handling race conditions in a buzzer system), check out the **[Case Study & Technical Journal](CASE_STUDY.md)**.
+**Windows 10/11**
+1. Installa Node.js LTS dal sito ufficiale (include npm).
+2. Installa Git dal sito ufficiale (opzionale, solo se vuoi clonare).
+3. Verifica da PowerShell:
+   ```powershell
+   node -v
+   npm -v
+   git --version
+   ```
 
-## 🚀 Getting Started
+**macOS**
+1. Installa Homebrew (se non ce l'hai):
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+2. Installa Node.js e Git:
+   ```bash
+   brew install node git
+   ```
+3. Verifica:
+   ```bash
+   node -v
+   npm -v
+   git --version
+   ```
 
-### Prerequisites
-- Node.js 18+
-- npm/yarn/pnpm
+**Linux (Ubuntu/Debian)**
+1. Installa Node.js 18+ con nvm (consigliato):
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+   ```
+2. Riavvia il terminale e installa Node.js:
+   ```bash
+   nvm install 18
+   nvm use 18
+   ```
+3. Installa Git:
+   ```bash
+   sudo apt update
+   sudo apt install -y git
+   ```
+4. Verifica:
+   ```bash
+   node -v
+   npm -v
+   git --version
+   ```
 
-### Installation
+## Ottenere il progetto
 
-1.  Clone the repository:
-    ```bash
-    git clone https://github.com/DavideZaninelloo/Manuel_Games.git
-    cd Manuel_Games
-    ```
+Hai due opzioni:
 
-2.  Install dependencies:
-    ```bash
-    npm install
-    ```
+1. **Clona la repo (consigliato)**
+   ```bash
+   git clone https://github.com/DavideZaninelloo/Manuel_Games.git
+   cd Manuel_Games
+   ```
 
-3.  Run the development server:
-    ```bash
-    npm run dev
-    ```
+2. **Hai già la cartella da un amico**
+   - Copia la cartella sul PC
+   - Apri il terminale nella cartella del progetto
 
-4.  Open `http://localhost:3000` for the landing page.
-    - **Admin**: `http://localhost:3000/admin` (Password required)
-    - **Host**: `http://localhost:3000/screen` (Main display)
-    - **Player**: `http://localhost:3000/play` (Mobile controller)
+## Installazione dipendenze
 
-## 🛠️ Built With
+Dentro la cartella del progetto:
 
-- **[Next.js](https://nextjs.org/)**: The React Framework for the Web.
-- **[Socket.io](https://socket.io/)**: Real-time bidirectional event-based communication.
-- **[Tailwind CSS](https://tailwindcss.com/)**: Rapid UI development.
-- **[LowDB](https://github.com/typicode/lowdb)**: Lightweight local JSON database.
+```bash
+npm install
+```
 
-## 📄 License
+## Configurazione Admin (opzionale ma consigliata)
 
-This project is licensed under the MIT License.
+Per usare la sezione admin serve una password. Crea un file `.env.local` nella root del progetto e aggiungi:
+
+```env
+ADMIN_PASSWORD=una_password_a_scelta
+```
+
+## Avvio in locale
+
+```bash
+npm run dev
+```
+
+Poi apri nel browser del PC:
+- `http://localhost:3000` (landing)
+- `http://localhost:3000/screen` (schermo principale)
+- `http://localhost:3000/play` (controller giocatori)
+- `http://localhost:3000/admin` (admin, richiede password)
+
+## Giocare da telefono
+
+Assicurati che telefono e PC siano sulla **stessa Wi‑Fi**.
+
+Dal telefono apri:
+- `http://IP-DEL-PC:3000/play`
+
+Esempio: `http://192.168.1.20:3000/play`
+
+## Problemi comuni
+
+- **Porta 3000 occupata**: chiudi altri server o cambia la porta con `PORT=3001 npm run dev`.
+- **Il telefono non vede il PC**: controlla che siano sulla stessa rete e che il firewall non blocchi la porta 3000.
+
+## Comandi utili
+
+- `npm run dev` avvia il server di sviluppo
+- `npm run build` crea la build di produzione
+- `npm run start` avvia la build in produzione
+- `npm run lint` controlla lo stile del codice

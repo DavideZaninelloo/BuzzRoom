@@ -1,6 +1,7 @@
 "use client";
 
 import { Round } from "@/types/game";
+import Image from "next/image";
 import { useRef, useEffect } from "react";
 
 interface MediaPlayerProps {
@@ -58,9 +59,11 @@ export default function MediaPlayer({ round, autoplay = false }: MediaPlayerProp
 
     if (round.mediaType === "image") {
         return (
-            <img
+            <Image
                 src={round.mediaUrl}
                 alt="Round media"
+                width={1280}
+                height={720}
                 className="screen-media"
             />
         );

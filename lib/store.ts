@@ -1,5 +1,6 @@
 // In-memory store for game state
-import { Room, Team, Player, Game, BuzzerState } from "../types/game";
+import { Room, Team, Player, Game } from "../types/game";
+import type { Server as SocketServer } from "socket.io";
 import * as storage from "./storage";
 
 // Use global object to persist state across hot reloads in dev mode
@@ -51,6 +52,7 @@ export const store = {
                 winnerTimestamp: undefined,
                 lockedTeams: [],
             },
+            mediaRevealed: false,
             revealedAnswers: [],
             answeredPlayers: [],
             lastActivity: new Date().toISOString(),
@@ -249,7 +251,7 @@ export const store = {
             store.closeBuzzer(roomId);
             // Notify via socket (need access to io, or let the loop handle it)
             // Since store is separate, we rely on the caller or reference global io
-            const io = (global as any).io;
+            const io = (globalThis as typeof globalThis & { io?: SocketServer }).io;
             if (io) {
                 io.to(roomId).emit("ROOM_STATE", room);
                 io.to(roomId).emit("TIMER_EXPIRED");
@@ -364,6 +366,21 @@ export const store = {
         if (room) {
             room.answeredPlayers = [];
             rooms.set(roomId, room);
+            return room;
+        }
+        return undefined;
+    },
+
+    revealMedia(roomId: string): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room) {
+            if (room.mediaRevealed) {
+                return room;
+            }
+            room.mediaRevealed = true;
+            room.lastActivity = new Date().toISOString();
+            rooms.set(roomId, room);
+            storage.saveRoom(room);
             return room;
         }
         return undefined;

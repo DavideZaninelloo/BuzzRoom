@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as storage from "@/lib/storage";
 import { store } from "@/lib/store";
 import { Game } from "@/types/game";
+import { requireAdmin } from "@/lib/adminAuth";
 
 // GET - Get single game
 export async function GET(
@@ -30,6 +31,9 @@ export async function PUT(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         const { id } = await params;
         const body = await request.json();
 
@@ -60,6 +64,9 @@ export async function DELETE(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         const { id } = await params;
         const deleted = await storage.deleteGame(id);
 
