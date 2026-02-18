@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
+import { requireAdmin } from "@/lib/adminAuth";
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
 
@@ -10,13 +11,16 @@ const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
 async function ensureUploadDir() {
     try {
         await mkdir(UPLOAD_DIR, { recursive: true });
-    } catch (error) {
+    } catch {
         // Directory already exists
     }
 }
 
 export async function POST(request: NextRequest) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         await ensureUploadDir();
 
         const formData = await request.formData();

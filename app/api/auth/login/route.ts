@@ -3,7 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 export async function POST(request: NextRequest) {
     try {
         const { password } = await request.json();
-        const adminPassword = process.env.ADMIN_PASSWORD || "admin123";
+        const adminPassword = process.env.ADMIN_PASSWORD;
+
+        if (!adminPassword) {
+            return NextResponse.json(
+                { error: "Admin password not configured" },
+                { status: 500 }
+            );
+        }
 
         if (password === adminPassword) {
             const response = NextResponse.json({ success: true });
@@ -22,6 +29,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     } catch (error) {
+        console.error("Login error:", error);
         return NextResponse.json({ error: "Internal error" }, { status: 500 });
     }
 }
