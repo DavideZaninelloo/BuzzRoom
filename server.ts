@@ -30,6 +30,21 @@ app.prepare().then(async () => {
         handle(req, res);
     });
 
+    // Handle server-level errors (e.g. port already in use) with a clear message
+    httpServer.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code === "EADDRINUSE") {
+            console.error(
+                `[Server] ❌ Cannot start: port ${port} is already in use.\n` +
+                    "Hint: Hai probabilmente già un 'npm run dev' attivo su un altro terminale.\n" +
+                    "Chiudi il processo esistente oppure avvia con un'altra porta, ad esempio:\n" +
+                    "  PORT=3001 npm run dev\n"
+            );
+        } else {
+            console.error("[Server] HTTP server error:", error);
+        }
+        process.exit(1);
+    });
+
     const io = new Server(httpServer, {
         cors: {
             origin: "*",

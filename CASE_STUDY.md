@@ -57,7 +57,7 @@
 ### 4. Admin Security
 **Challenge**: The admin dashboard controls the entire game flow and was initially exposed.
 **Solution**:
-- Implemented Middleware (`middleware.ts`) for route protection.
+- Implemented Proxy (`proxy.ts`, ex-middleware) for route protection.
 - Simple cookie-based authentication for the Master.
 - **Status**: ✅ Solved. Secured critical routes.
 

@@ -83,15 +83,35 @@ export default function AdminDashboard() {
 
     const startRoom = async (gameId: string) => {
         try {
-            const res = await fetch("/api/rooms", {
+            const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+            const res = await fetch(`${baseUrl}/api/rooms`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ gameId }),
+                credentials: "include",
             });
+
+            if (!res.ok) {
+                const errorBody = await res.json().catch(() => null);
+                const message =
+                    (errorBody as { error?: string } | null)?.error ??
+                    `Failed to create room (status ${res.status})`;
+                console.error("Error starting room (API error):", message);
+                alert(`Errore nell'avvio della room: ${message}`);
+                return;
+            }
+
             const data = await res.json();
+            if (!data?.room?.id) {
+                console.error("Error starting room: invalid response payload", data);
+                alert("Errore nell'avvio della room: risposta non valida dal server.");
+                return;
+            }
+
             router.push(`/admin/game/${gameId}/live?roomId=${data.room.id}`);
         } catch (error) {
-            console.error("Error starting room:", error);
+            console.error("Error starting room (network failure):", error);
+            alert("Errore di rete durante l'avvio della room. Controlla che il server sia in esecuzione.");
         }
     };
 

@@ -3,8 +3,7 @@
 import { useState, useEffect, useCallback, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSocket } from "@/lib/useSocket";
-import { Room, Round, Player, Team } from "@/types/game";
-import BuzzButton from "@/components/BuzzButton";
+import { Room, Round, Player, Team, Game } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 
 export default function PlayerRoom({ params }: { params: Promise<{ roomId: string }> }) {
@@ -16,12 +15,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const [mounted, setMounted] = useState(false);
     const hasJoinedRoom = useRef(false);
     const [room, setRoom] = useState<Room | null>(null);
+    const [game, setGame] = useState<Game | null>(null);
     const [currentRound, setCurrentRound] = useState<Round | null>(null);
     const [player, setPlayer] = useState<Player | null>(null);
     const [buzzWinner, setBuzzWinner] = useState<{ player: Player; team: Team } | null>(null);
     const [myTeam, setMyTeam] = useState<Team | null>(null);
     const [isTeamLocked, setIsTeamLocked] = useState(false);
     const [hasAnswered, setHasAnswered] = useState(false);
+    const [answersReady, setAnswersReady] = useState(false);
 
     // Join flow state
     const [step, setStep] = useState<"name" | "team" | "playing">("name");
@@ -37,27 +38,32 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
     // Mount check for hydration
     useEffect(() => {
-        setMounted(true);
+        const id = setTimeout(() => setMounted(true), 0);
+        return () => clearTimeout(id);
     }, []);
 
     // Check for existing session
     useEffect(() => {
         if (!mounted) return;
 
-        try {
-            const savedSession = localStorage.getItem(`player_${roomId}`);
-            if (savedSession) {
-                const session = JSON.parse(savedSession);
-                setPlayer(session.player);
-                setStep("playing");
+        const id = setTimeout(() => {
+            try {
+                const savedSession = localStorage.getItem(`player_${roomId}`);
+                if (savedSession) {
+                    const session = JSON.parse(savedSession);
+                    setPlayer(session.player);
+                    setStep("playing");
+                }
+            } catch {
+                // Ignore localStorage errors
             }
-        } catch {
-            // Ignore localStorage errors
-        }
+        }, 0);
+
+        return () => clearTimeout(id);
     }, [mounted, roomId]);
 
     // Socket connection with useSocket hook
-    const { socket, isConnected } = useSocket({
+    const { socket, isConnected, usePolling, emit } = useSocket({
         roomId: mounted ? roomId : undefined,
         onRoomState: useCallback((updatedRoom: Room) => {
             console.log("[Player] 📦 ROOM_STATE received", {
@@ -95,14 +101,16 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         onEvent: useCallback((eventName: string, data: unknown) => {
             console.log(`[Player] 🎯 Event received: ${eventName}`, data);
             switch (eventName) {
-                case "ROUND_START":
-                    const round = (data as { round: Round }).round;
+                case "ROUND_START": {
+                    const payload = data as { round: Round };
+                    const round = payload.round;
                     console.log(`[Player] 📝 Setting current round: "${round.question}"`);
                     setCurrentRound(round);
                     setBuzzWinner(null);
                     setIsTeamLocked(false);
                     setHasAnswered(false);
                     break;
+                }
                 case "BUZZ_OPEN":
                     console.log("[Player] 🔔 Buzzer opened!");
                     setBuzzWinner(null);
@@ -132,8 +140,57 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     setError((data as { message: string }).message);
                     break;
             }
-        }, []),
+        }, [roomId]),
     });
+
+    useEffect(() => {
+        if (!room) return;
+
+        let cancelled = false;
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+        const scheduleSetRound = (roundToSet: Round | null) => {
+            timeoutId = setTimeout(() => setCurrentRound(roundToSet), 0);
+        };
+
+        if (room.status === "LOBBY") {
+            if (currentRound) {
+                scheduleSetRound(null);
+            }
+            return () => {
+                cancelled = true;
+                if (timeoutId) clearTimeout(timeoutId);
+            };
+        }
+
+        if (!game || game.id !== room.gameId) {
+            fetch(`/api/games/${room.gameId}`)
+                .then((res) => res.json())
+                .then((gameData: Game) => {
+                    if (cancelled) return;
+                    setGame(gameData);
+                    const idx = room.currentRoundIndex;
+                    const nextRound = gameData.rounds[idx] || null;
+                    if (nextRound?.id !== currentRound?.id) {
+                        scheduleSetRound(nextRound);
+                    }
+                })
+                .catch(() => {
+                    // Ignore fetch errors for now; socket events still update round
+                });
+        } else {
+            const idx = room.currentRoundIndex;
+            const nextRound = game.rounds[idx] || null;
+            if (nextRound?.id !== currentRound?.id) {
+                scheduleSetRound(nextRound);
+            }
+        }
+
+        return () => {
+            cancelled = true;
+            if (timeoutId) clearTimeout(timeoutId);
+        };
+    }, [room, game, currentRound]);
 
     // Timer Logic
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -141,11 +198,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
     useEffect(() => {
         if (!room?.timer) {
-            setTimeLeft(null);
-            setProgress(100);
-            return;
+            const id = setTimeout(() => {
+                setTimeLeft(null);
+                setProgress(100);
+            }, 0);
+            return () => clearTimeout(id);
         }
 
+        let rafId = 0;
         const updateTimer = () => {
             const now = Date.now();
             const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
@@ -157,12 +217,66 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             setProgress(pct);
 
             if (remaining > 0) {
-                requestAnimationFrame(updateTimer);
+                rafId = requestAnimationFrame(updateTimer);
             }
         };
 
-        requestAnimationFrame(updateTimer);
+        rafId = requestAnimationFrame(updateTimer);
+        return () => cancelAnimationFrame(rafId);
     }, [room?.timer]);
+
+    useEffect(() => {
+        let immediateId: ReturnType<typeof setTimeout> | null = null;
+        let openId: ReturnType<typeof setTimeout> | null = null;
+        const scheduleSet = (value: boolean) => {
+            immediateId = setTimeout(() => setAnswersReady(value), 0);
+        };
+
+        const openAt = room?.answersOpenAt;
+        const roundType = currentRound?.type;
+        const status = room?.status;
+
+        // Nessun round attivo o partita finita: disabilita risposte
+        if (!room || !currentRound || status === "LOBBY" || status === "GAME_END") {
+            scheduleSet(false);
+            return () => {
+                if (immediateId) clearTimeout(immediateId);
+            };
+        }
+
+        // Fallback di sicurezza:
+        // se per qualche motivo il server non ha impostato answersOpenAt,
+        // ma siamo in un round MC/TF attivo, permettiamo comunque di rispondere.
+        if (!openAt && (roundType === "MULTIPLE_CHOICE" || roundType === "TRUE_FALSE")) {
+            scheduleSet(true);
+            return () => {
+                if (immediateId) clearTimeout(immediateId);
+            };
+        }
+
+        if (!openAt) {
+            scheduleSet(false);
+            return () => {
+                if (immediateId) clearTimeout(immediateId);
+            };
+        }
+
+        const now = Date.now();
+        if (now >= openAt) {
+            scheduleSet(true);
+            return () => {
+                if (immediateId) clearTimeout(immediateId);
+            };
+        }
+
+        scheduleSet(false);
+        openId = setTimeout(() => setAnswersReady(true), Math.max(0, openAt - now));
+
+        return () => {
+            if (immediateId) clearTimeout(immediateId);
+            if (openId) clearTimeout(openId);
+        };
+    }, [room?.answersOpenAt, room?.status, currentRound?.type]);
 
     // Auto-join/reconnect when socket connects
     useEffect(() => {
@@ -193,43 +307,66 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         }
     }, [isConnected]);
 
-    const joinRoom = useCallback(() => {
-        if (!socket || !playerName.trim()) return;
+    const canSend = isConnected || usePolling;
+
+    const joinRoom = useCallback(async () => {
+        if (!playerName.trim() || !canSend) return;
 
         console.log("[Player] Joining room with name:", playerName.trim());
-        socket.emit("JOIN_ROOM", { roomId, playerName: playerName.trim() });
-        hasJoinedRoom.current = true;
+        if (socket?.connected) {
+            socket.emit("JOIN_ROOM", { roomId, playerName: playerName.trim() });
+            hasJoinedRoom.current = true;
 
-        socket.once("ROOM_STATE", (roomData: Room) => {
-            const newPlayer = roomData.players.find((p) => p.name === playerName.trim());
-            if (newPlayer) {
-                console.log("[Player] Successfully joined, player ID:", newPlayer.id);
-                setPlayer(newPlayer);
-                try {
-                    localStorage.setItem(`player_${roomId}`, JSON.stringify({ player: newPlayer }));
-                } catch { /* Ignore */ }
-                setStep("team");
-                setRoom(roomData);
-            }
+            socket.once("ROOM_STATE", (roomData: Room) => {
+                const newPlayer =
+                    roomData.players.find((p) => p.socketId === socket.id) ||
+                    roomData.players.find((p) => p.name === playerName.trim());
+                if (newPlayer) {
+                    console.log("[Player] Successfully joined, player ID:", newPlayer.id);
+                    setPlayer(newPlayer);
+                    try {
+                        localStorage.setItem(`player_${roomId}`, JSON.stringify({ player: newPlayer }));
+                    } catch { /* Ignore */ }
+                    setStep("team");
+                    setRoom(roomData);
+                }
+            });
+            return;
+        }
+
+        const result = await emit("JOIN_ROOM", { roomId, playerName: playerName.trim() });
+        const newPlayer = result?.player;
+        if (newPlayer) {
+            setPlayer(newPlayer);
+            try {
+                localStorage.setItem(`player_${roomId}`, JSON.stringify({ player: newPlayer }));
+            } catch { /* Ignore */ }
+            setStep("team");
+            setRoom(result?.room || null);
+        }
+    }, [socket, playerName, roomId, emit, canSend]);
+
+    const createTeam = useCallback(async () => {
+        if (!newTeamName.trim() || !player || !canSend) return;
+        await emit("CREATE_TEAM", {
+            roomId,
+            teamName: newTeamName.trim(),
+            color: newTeamColor,
+            playerId: player.id,
         });
-    }, [socket, playerName, roomId]);
-
-    const createTeam = useCallback(() => {
-        if (!socket || !newTeamName.trim()) return;
-        socket.emit("CREATE_TEAM", { roomId, teamName: newTeamName.trim(), color: newTeamColor });
         setStep("playing");
-    }, [socket, newTeamName, newTeamColor, roomId]);
+    }, [emit, newTeamName, newTeamColor, roomId, player, canSend]);
 
-    const joinTeam = useCallback((teamId: string) => {
-        if (!socket) return;
-        socket.emit("JOIN_TEAM", { roomId, teamId });
+    const joinTeam = useCallback(async (teamId: string) => {
+        if (!player || !canSend) return;
+        await emit("JOIN_TEAM", { roomId, teamId, playerId: player.id });
         setStep("playing");
-    }, [socket, roomId]);
+    }, [emit, roomId, player, canSend]);
 
-    const handleBuzz = useCallback(() => {
-        if (!socket || !player) return;
-        socket.emit("BUZZ", { roomId, playerId: player.id });
-    }, [socket, player, roomId]);
+    const handleBuzz = useCallback(async () => {
+        if (!player || !canSend) return;
+        await emit("BUZZ", { roomId, playerId: player.id });
+    }, [emit, player, roomId, canSend]);
 
     // Don't render until mounted
     if (!mounted) {
@@ -286,10 +423,10 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
                         <button
                             onClick={joinRoom}
-                            disabled={!playerName.trim() || !isConnected}
+                            disabled={!playerName.trim() || !canSend}
                             className="btn btn-primary w-full h-12 text-lg font-bold"
                         >
-                            {isConnected ? "Continua →" : "Connessione..."}
+                            {canSend ? "Continua →" : "Connessione..."}
                         </button>
                     </div>
                 </div>
@@ -339,7 +476,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                         </div>
                         <button
                             onClick={createTeam}
-                            disabled={!newTeamName.trim()}
+                            disabled={!newTeamName.trim() || !canSend}
                             className="btn btn-primary w-full shadow-lg shadow-primary/20"
                         >
                             Crea e Unisciti
@@ -357,7 +494,8 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                                     <button
                                         key={team.id}
                                         onClick={() => joinTeam(team.id)}
-                                        className="btn btn-outline justify-between p-4 h-auto group hover:border-primary/50 bg-surface/50"
+                                        disabled={!canSend}
+                                        className="btn btn-outline justify-between p-4 h-auto group hover:border-primary/50 bg-surface/50 disabled:opacity-60"
                                         style={{ borderColor: team.color }}
                                     >
                                         <span className="font-bold text-lg">{team.name}</span>
@@ -383,14 +521,15 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     // Game Screen
     const isBuzzOpen = room?.status === "BUZZ_OPEN" && room.buzzerState?.isOpen;
     const hasBuzzWinner = !!buzzWinner;
-    const canBuzz = isBuzzOpen && !isTeamLocked && !hasBuzzWinner;
+    const canBuzz = isBuzzOpen && !isTeamLocked && !hasBuzzWinner && canSend;
+    const isLobby = !room || room.status === "LOBBY";
     const isGameEnd = room?.status === "GAME_END";
     const roundType = currentRound?.type || "BUZZER";
 
-    const handleSubmitAnswer = (answer: string) => {
-        if (!socket || !player || hasAnswered) return;
+    const handleSubmitAnswer = async (answer: string) => {
+        if (!player || hasAnswered || !canSend || !answersReady) return;
         setHasAnswered(true);
-        socket.emit("SUBMIT_ANSWER", { roomId, playerId: player.id, answer });
+        await emit("SUBMIT_ANSWER", { roomId, playerId: player.id, answer });
     };
 
     return (
@@ -480,14 +619,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                             <div
                                 className="h-full bg-white transition-all duration-100 ease-linear"
                                 style={{
-                                    width: `${Math.max(0, Math.min(100, (1 - (Date.now() - (room.timer.expiresAt - room.timer.duration * 1000)) / (room.timer.duration * 1000)) * 100))}%`,
-                                    backgroundColor: (room.timer.expiresAt - Date.now()) < 5000 ? "#ef4444" : "#22c55e"
+                                    width: `${progress}%`,
+                                    backgroundColor: timeLeft !== null && timeLeft <= 5 ? "#ef4444" : "#22c55e"
                                 }}
                             />
                         </div>
                         <div className="text-center mt-1">
                             <span className="text-xs font-mono font-bold text-muted-foreground">
-                                {Math.max(0, Math.ceil((room.timer.expiresAt - Date.now()) / 1000))}s
+                                {timeLeft ?? 0}s
                             </span>
                         </div>
                     </div>
@@ -535,68 +674,110 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     )}
 
                     {/* MULTIPLE CHOICE */}
-                    {roundType === "MULTIPLE_CHOICE" && currentRound?.options && (
-                        <div className="w-full grid grid-cols-2 gap-3 max-h-[300px]">
-                            {currentRound.options.filter(o => o).map((option, i) => (
-                                <button
-                                    key={i}
-                                    onClick={() => handleSubmitAnswer(option)}
-                                    disabled={isGameEnd || room?.status === "SCORING" || hasAnswered}
-                                    className={`
-                                        rounded-2xl p-4 font-bold text-lg text-center
-                                        transition-all duration-150 active:scale-95
-                                        border-2 flex items-center justify-center
-                                        ${room?.status === "SCORING" || hasAnswered
-                                            ? "bg-surface/50 border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
-                                            : i === 0 ? "bg-red-500/20 border-red-500/50 text-red-300 hover:bg-red-500/30 active:bg-red-500/40"
-                                                : i === 1 ? "bg-blue-500/20 border-blue-500/50 text-blue-300 hover:bg-blue-500/30 active:bg-blue-500/40"
-                                                    : i === 2 ? "bg-yellow-500/20 border-yellow-500/50 text-yellow-300 hover:bg-yellow-500/30 active:bg-yellow-500/40"
-                                                        : "bg-green-500/20 border-green-500/50 text-green-300 hover:bg-green-500/30 active:bg-green-500/40"
+                    {!isLobby && !isGameEnd && roundType === "MULTIPLE_CHOICE" && currentRound?.options && (
+                        <>
+                            {!answersReady && (
+                                <div className="w-full max-w-md text-center text-muted-foreground mb-2">
+                                    <div className="text-3xl mb-1">⏳</div>
+                                    <p className="text-xs">Le risposte si stanno aprendo...</p>
+                                </div>
+                            )}
+                            <div className="w-full grid grid-cols-2 gap-3 max-h-[300px]">
+                                {currentRound.options.filter(o => o).map((option, i) => (
+                                    <button
+                                        key={i}
+                                        onClick={() => handleSubmitAnswer(option)}
+                                        disabled={
+                                            isGameEnd ||
+                                            room?.status === "SCORING" ||
+                                            hasAnswered ||
+                                            !canSend ||
+                                            !answersReady
                                         }
-                                    `}
-                                >
-                                    {option}
-                                </button>
-                            ))}
-                        </div>
+                                        className={`
+                                            rounded-2xl p-4 font-bold text-lg text-center
+                                            transition-all duration-150 active:scale-95
+                                            border-2 flex items-center justify-center
+                                            ${
+                                                room?.status === "SCORING" || hasAnswered || !answersReady
+                                                    ? "bg-surface/50 border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
+                                                    : i === 0
+                                                        ? "bg-red-500/20 border-red-500/50 text-red-300 hover:bg-red-500/30 active:bg-red-500/40"
+                                                        : i === 1
+                                                            ? "bg-blue-500/20 border-blue-500/50 text-blue-300 hover:bg-blue-500/30 active:bg-blue-500/40"
+                                                            : i === 2
+                                                                ? "bg-yellow-500/20 border-yellow-500/50 text-yellow-300 hover:bg-yellow-500/30 active:bg-yellow-500/40"
+                                                                : "bg-green-500/20 border-green-500/50 text-green-300 hover:bg-green-500/30 active:bg-green-500/40"
+                                            }
+                                        `}
+                                    >
+                                        {option}
+                                    </button>
+                                ))}
+                            </div>
+                        </>
                     )}
 
                     {/* TRUE / FALSE */}
-                    {roundType === "TRUE_FALSE" && (
-                        <div className="w-full grid grid-cols-2 gap-4 max-h-[300px]">
-                            <button
-                                onClick={() => handleSubmitAnswer("Vero")}
-                                disabled={isGameEnd || room?.status === "SCORING" || hasAnswered}
-                                className={`
-                                    rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
-                                    transition-all duration-150 active:scale-95
-                                    flex items-center justify-center
-                                    ${room?.status === "SCORING" || hasAnswered
-                                        ? "bg-surface/50 border border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
-                                        : "bg-gradient-to-b from-green-500 to-green-700 text-white shadow-[0_6px_0_#166534] active:shadow-none active:translate-y-1"}
-                                `}
-                            >
-                                {hasAnswered && !room?.status.includes("SCORING") ? "⏳" : "✓ VERO"}
-                            </button>
-                            <button
-                                onClick={() => handleSubmitAnswer("Falso")}
-                                disabled={isGameEnd || room?.status === "SCORING" || hasAnswered}
-                                className={`
-                                    rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
-                                    transition-all duration-150 active:scale-95
-                                    flex items-center justify-center
-                                    ${room?.status === "SCORING" || hasAnswered
-                                        ? "bg-surface/50 border border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
-                                        : "bg-gradient-to-b from-red-500 to-red-700 text-white shadow-[0_6px_0_#991b1b] active:shadow-none active:translate-y-1"}
-                                `}
-                            >
-                                {hasAnswered && !room?.status.includes("SCORING") ? "⏳" : "✗ FALSO"}
-                            </button>
-                        </div>
+                    {!isLobby && !isGameEnd && roundType === "TRUE_FALSE" && (
+                        <>
+                            {!answersReady && (
+                                <div className="w-full max-w-md text-center text-muted-foreground mb-2">
+                                    <div className="text-3xl mb-1">⏳</div>
+                                    <p className="text-xs">Le risposte si stanno aprendo...</p>
+                                </div>
+                            )}
+                            <div className="w-full grid grid-cols-2 gap-4 max-h-[300px]">
+                                <button
+                                    onClick={() => handleSubmitAnswer("Vero")}
+                                    disabled={
+                                        isGameEnd ||
+                                        room?.status === "SCORING" ||
+                                        hasAnswered ||
+                                        !canSend ||
+                                        !answersReady
+                                    }
+                                    className={`
+                                        rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
+                                        transition-all duration-150 active:scale-95
+                                        flex items-center justify-center
+                                        ${
+                                            room?.status === "SCORING" || hasAnswered || !answersReady
+                                                ? "bg-surface/50 border border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
+                                                : "bg-gradient-to-b from-green-500 to-green-700 text-white shadow-[0_6px_0_#166534] active:shadow-none active:translate-y-1"
+                                        }
+                                    `}
+                                >
+                                    {hasAnswered && !room?.status.includes("SCORING") ? "⏳" : "✓ VERO"}
+                                </button>
+                                <button
+                                    onClick={() => handleSubmitAnswer("Falso")}
+                                    disabled={
+                                        isGameEnd ||
+                                        room?.status === "SCORING" ||
+                                        hasAnswered ||
+                                        !canSend ||
+                                        !answersReady
+                                    }
+                                    className={`
+                                        rounded-3xl p-6 font-black text-2xl uppercase tracking-wider
+                                        transition-all duration-150 active:scale-95
+                                        flex items-center justify-center
+                                        ${
+                                            room?.status === "SCORING" || hasAnswered || !answersReady
+                                                ? "bg-surface/50 border border-white/10 text-muted-foreground opacity-50 cursor-not-allowed"
+                                                : "bg-gradient-to-b from-red-500 to-red-700 text-white shadow-[0_6px_0_#991b1b] active:shadow-none active:translate-y-1"
+                                        }
+                                    `}
+                                >
+                                    {hasAnswered && !room?.status.includes("SCORING") ? "⏳" : "✗ FALSO"}
+                                </button>
+                            </div>
+                        </>
                     )}
 
                     {/* LIST GUESSING — Player only sees the question, no controls */}
-                    {roundType === "LIST_GUESSING" && (
+                    {!isLobby && !isGameEnd && roundType === "LIST_GUESSING" && (
                         <div className="w-full flex flex-col items-center justify-center text-center px-4">
                             <span className="text-5xl mb-4">🎤</span>
                             <p className="text-lg text-muted-foreground">
