@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSocket } from "@/lib/useSocket";
-import { Room, Round, Player, Team, Game } from "@/types/game";
+import { Room, Round, Team, Game } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 
 export default function PlayerRoom({ params }: { params: Promise<{ roomId: string }> }) {
@@ -17,16 +17,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const [room, setRoom] = useState<Room | null>(null);
     const [game, setGame] = useState<Game | null>(null);
     const [currentRound, setCurrentRound] = useState<Round | null>(null);
-    const [player, setPlayer] = useState<Player | null>(null);
-    const [buzzWinner, setBuzzWinner] = useState<{ player: Player; team: Team } | null>(null);
     const [myTeam, setMyTeam] = useState<Team | null>(null);
+    const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
     const [isTeamLocked, setIsTeamLocked] = useState(false);
     const [hasAnswered, setHasAnswered] = useState(false);
     const [answersReady, setAnswersReady] = useState(false);
 
-    // Join flow state
-    const [step, setStep] = useState<"name" | "team" | "playing">("name");
-    const [playerName, setPlayerName] = useState("");
+    // Join flow state (solo squadra)
+    const [step, setStep] = useState<"team" | "playing">("team");
     const [newTeamName, setNewTeamName] = useState("");
     const [newTeamColor, setNewTeamColor] = useState("#ef4444");
     const [error, setError] = useState<string | null>(null);
@@ -48,10 +46,11 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
         const id = setTimeout(() => {
             try {
-                const savedSession = localStorage.getItem(`player_${roomId}`);
+                const savedSession = localStorage.getItem(`team_${roomId}`);
                 if (savedSession) {
-                    const session = JSON.parse(savedSession);
-                    setPlayer(session.player);
+                    const session = JSON.parse(savedSession) as { teamId: string };
+                    // Non conosciamo ancora i dettagli della squadra: li ricaveremo da ROOM_STATE
+                    setMyTeam(prev => prev ?? null);
                     setStep("playing");
                 }
             } catch {
@@ -68,39 +67,50 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         onRoomState: useCallback((updatedRoom: Room) => {
             console.log("[Player] 📦 ROOM_STATE received", {
                 status: updatedRoom.status,
-                players: updatedRoom.players.length,
+                teams: updatedRoom.teams.length,
                 buzzerOpen: updatedRoom.buzzerState?.isOpen,
             });
             setRoom(updatedRoom);
             setError(null);
 
-            // Update player data from room state
-            const currentPlayer = player || (() => {
+            // Determina la nostra squadra a partire dall'ID salvato (se esiste)
+            let currentTeamId: string | null = myTeam?.id ?? null;
+            if (!currentTeamId) {
                 try {
-                    const saved = localStorage.getItem(`player_${roomId}`);
-                    return saved ? JSON.parse(saved).player : null;
+                    const saved = localStorage.getItem(`team_${roomId}`);
+                    if (saved) {
+                        const session = JSON.parse(saved) as { teamId: string };
+                        currentTeamId = session.teamId;
+                    }
                 } catch {
-                    return null;
+                    currentTeamId = null;
                 }
-            })();
+            }
 
-            if (currentPlayer && updatedRoom.players) {
-                const updatedPlayer = updatedRoom.players.find((p) => p.id === currentPlayer.id);
-                if (updatedPlayer) {
-                    setPlayer(updatedPlayer);
-                    const team = updatedRoom.teams.find((t) => t.id === updatedPlayer.teamId);
-                    setMyTeam(team || null);
-                    setIsTeamLocked(updatedRoom.buzzerState?.lockedTeams?.includes(updatedPlayer.teamId) || false);
-
-                    if (updatedRoom.answeredPlayers?.includes(updatedPlayer.id)) {
+            if (currentTeamId) {
+                const updatedTeam = updatedRoom.teams.find((t) => t.id === currentTeamId) ?? null;
+                if (updatedTeam) {
+                    setMyTeam(updatedTeam);
+                    setIsTeamLocked(updatedRoom.buzzerState?.lockedTeams?.includes(updatedTeam.id) || false);
+                    if (updatedRoom.answeredTeams?.includes(updatedTeam.id)) {
                         setHasAnswered(true);
                     }
                 }
             }
-        }, [player, roomId]),
+        }, [myTeam?.id, roomId]),
         onEvent: useCallback((eventName: string, data: unknown) => {
             console.log(`[Player] 🎯 Event received: ${eventName}`, data);
             switch (eventName) {
+                case "MY_TEAM": {
+                    const payload = data as { team: Team };
+                    const team = payload.team;
+                    setMyTeam(team);
+                    try {
+                        localStorage.setItem(`team_${roomId}`, JSON.stringify({ teamId: team.id }));
+                    } catch { /* Ignore */ }
+                    setStep("playing");
+                    break;
+                }
                 case "ROUND_START": {
                     const payload = data as { round: Round };
                     const round = payload.round;
@@ -116,8 +126,8 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     setBuzzWinner(null);
                     break;
                 case "BUZZ_WINNER":
-                    console.log("[Player] 🏆 Winner:", (data as { player: Player; team: Team }).player.name);
-                    setBuzzWinner(data as { player: Player; team: Team });
+                    console.log("[Player] 🏆 Winner team:", (data as { team: Team }).team.name);
+                    setBuzzWinner(data as { team: Team });
                     break;
                 case "ANSWER_CORRECT":
                 case "ANSWER_WRONG":
@@ -130,9 +140,9 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     break;
                 case "RECONNECT_FAILED":
                     console.error("[Player] Reconnect failed:", (data as { message: string }).message);
-                    localStorage.removeItem(`player_${roomId}`);
-                    setPlayer(null);
-                    setStep("name");
+                    localStorage.removeItem(`team_${roomId}`);
+                    setMyTeam(null);
+                    setStep("team");
                     hasJoinedRoom.current = false;
                     break;
                 case "ERROR":
@@ -278,20 +288,22 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         };
     }, [room?.answersOpenAt, room?.status, currentRound?.type]);
 
-    // Auto-join/reconnect when socket connects
+    // Auto-join/reconnect when socket connects — must join room to receive ROUND_START / ROOM_STATE
     useEffect(() => {
         if (!socket || !isConnected || !mounted || !roomId || hasJoinedRoom.current) return;
 
         console.log("[Player] Socket connected, attempting to join/reconnect...");
 
         try {
-            const savedSession = localStorage.getItem(`player_${roomId}`);
+            const savedSession = localStorage.getItem(`team_${roomId}`);
             if (savedSession) {
-                const session = JSON.parse(savedSession);
-                console.log("[Player] Reconnecting with saved player ID:", session.player.id);
-                socket.emit("RECONNECT", { roomId, playerId: session.player.id });
+                const session = JSON.parse(savedSession) as { teamId: string };
+                console.log("[Player] Reconnecting with saved team ID:", session.teamId);
+                socket.emit("RECONNECT", { roomId, teamId: session.teamId });
             } else {
-                console.log("[Player] No saved session, waiting for user to join");
+                // No session: join room so we receive ROUND_START, ROOM_STATE, etc. (required before CREATE_TEAM)
+                console.log("[Player] Joining room (no saved team yet)");
+                socket.emit("JOIN_ROOM", { roomId });
             }
             hasJoinedRoom.current = true;
         } catch (err) {
@@ -309,64 +321,30 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
     const canSend = isConnected || usePolling;
 
-    const joinRoom = useCallback(async () => {
-        if (!playerName.trim() || !canSend) return;
-
-        console.log("[Player] Joining room with name:", playerName.trim());
-        if (socket?.connected) {
-            socket.emit("JOIN_ROOM", { roomId, playerName: playerName.trim() });
-            hasJoinedRoom.current = true;
-
-            socket.once("ROOM_STATE", (roomData: Room) => {
-                const newPlayer =
-                    roomData.players.find((p) => p.socketId === socket.id) ||
-                    roomData.players.find((p) => p.name === playerName.trim());
-                if (newPlayer) {
-                    console.log("[Player] Successfully joined, player ID:", newPlayer.id);
-                    setPlayer(newPlayer);
-                    try {
-                        localStorage.setItem(`player_${roomId}`, JSON.stringify({ player: newPlayer }));
-                    } catch { /* Ignore */ }
-                    setStep("team");
-                    setRoom(roomData);
-                }
-            });
-            return;
-        }
-
-        const result = await emit("JOIN_ROOM", { roomId, playerName: playerName.trim() });
-        const newPlayer = result?.player;
-        if (newPlayer) {
-            setPlayer(newPlayer);
-            try {
-                localStorage.setItem(`player_${roomId}`, JSON.stringify({ player: newPlayer }));
-            } catch { /* Ignore */ }
-            setStep("team");
-            setRoom(result?.room || null);
-        }
-    }, [socket, playerName, roomId, emit, canSend]);
-
     const createTeam = useCallback(async () => {
-        if (!newTeamName.trim() || !player || !canSend) return;
+        if (!newTeamName.trim() || !canSend) return;
         await emit("CREATE_TEAM", {
             roomId,
             teamName: newTeamName.trim(),
             color: newTeamColor,
-            playerId: player.id,
         });
+        // Il server assocerà la squadra a questo socket; aggiorneremo myTeam da ROOM_STATE
         setStep("playing");
-    }, [emit, newTeamName, newTeamColor, roomId, player, canSend]);
+    }, [emit, newTeamName, newTeamColor, roomId, canSend]);
 
     const joinTeam = useCallback(async (teamId: string) => {
-        if (!player || !canSend) return;
-        await emit("JOIN_TEAM", { roomId, teamId, playerId: player.id });
+        if (!canSend) return;
+        await emit("JOIN_TEAM", { roomId, teamId });
+        try {
+            localStorage.setItem(`team_${roomId}`, JSON.stringify({ teamId }));
+        } catch { /* Ignore */ }
         setStep("playing");
-    }, [emit, roomId, player, canSend]);
+    }, [emit, roomId, canSend]);
 
     const handleBuzz = useCallback(async () => {
-        if (!player || !canSend) return;
-        await emit("BUZZ", { roomId, playerId: player.id });
-    }, [emit, player, roomId, canSend]);
+        if (!myTeam || !canSend) return;
+        await emit("BUZZ", { roomId, teamId: myTeam.id });
+    }, [emit, myTeam, roomId, canSend]);
 
     // Don't render until mounted
     if (!mounted) {
@@ -398,43 +376,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         );
     }
 
-    // Name Entry Screen
-    if (step === "name") {
-        return (
-            <div className="min-h-screen flex items-center justify-center p-6 bg-gradient-to-br from-background via-background to-primary/5">
-                <div className="w-full max-w-md animate-fade-in">
-                    <div className="text-center mb-8">
-                        <span className="inline-block px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-mono text-muted-foreground mb-4">
-                            ROOM: {roomId}
-                        </span>
-                        <h1 className="text-3xl font-bold">Chi sei?</h1>
-                    </div>
-
-                    <div className="card glass">
-                        <input
-                            type="text"
-                            placeholder="Il tuo nome..."
-                            className="input mb-4 text-center text-xl h-14 bg-black/20"
-                            value={playerName}
-                            onChange={(e) => setPlayerName(e.target.value)}
-                            onKeyDown={(e) => e.key === "Enter" && joinRoom()}
-                            autoFocus
-                        />
-
-                        <button
-                            onClick={joinRoom}
-                            disabled={!playerName.trim() || !canSend}
-                            className="btn btn-primary w-full h-12 text-lg font-bold"
-                        >
-                            {canSend ? "Continua →" : "Connessione..."}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    // Team Selection Screen
+    // Team Selection Screen (prima schermata)
     if (step === "team") {
         return (
             <div className="min-h-screen p-6 bg-background flex flex-col items-center">
@@ -501,7 +443,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                                         <span className="font-bold text-lg">{team.name}</span>
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs text-muted-foreground">
-                                                {room.players.filter(p => p.teamId === team.id).length} giocatori
+                                                1 telefono per squadra
                                             </span>
                                             <span
                                                 className="w-3 h-3 rounded-full"
@@ -527,9 +469,9 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const roundType = currentRound?.type || "BUZZER";
 
     const handleSubmitAnswer = async (answer: string) => {
-        if (!player || hasAnswered || !canSend || !answersReady) return;
+        if (!myTeam || hasAnswered || !canSend || !answersReady) return;
         setHasAnswered(true);
-        await emit("SUBMIT_ANSWER", { roomId, playerId: player.id, answer });
+        await emit("SUBMIT_ANSWER", { roomId, teamId: myTeam.id, answer });
     };
 
     return (
@@ -547,12 +489,9 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             <header className="shrink-0 bg-surface/90 backdrop-blur-sm border-b border-white/5 px-4 py-2">
                 <div className="flex items-center justify-between">
                     <div className="min-w-0 flex-1">
-                        <h2 className="font-bold text-base truncate">{player?.name}</h2>
-                        {myTeam && (
-                            <p className="text-xs font-medium truncate" style={{ color: myTeam.color }}>
-                                {myTeam.name}
-                            </p>
-                        )}
+                        <h2 className="font-bold text-base truncate" style={{ color: myTeam?.color }}>
+                            {myTeam?.name ?? "Scegli una squadra"}
+                        </h2>
                     </div>
                     <div className="text-right shrink-0 ml-4">
                         <span className="block text-2xl font-mono font-black leading-none">

@@ -1,5 +1,5 @@
 // In-memory store for game state
-import { Room, Team, Player, Game } from "../types/game";
+import { Room, Team, Game } from "../types/game";
 import type { Server as SocketServer } from "socket.io";
 import * as storage from "./storage";
 
@@ -44,17 +44,15 @@ export const store = {
             status: "LOBBY",
             currentRoundIndex: 0,
             teams: [],
-            players: [],
             buzzerState: {
                 isOpen: false,
-                winnerId: undefined,
                 winnerTeamId: undefined,
                 winnerTimestamp: undefined,
                 lockedTeams: [],
             },
             mediaRevealed: false,
             revealedAnswers: [],
-            answeredPlayers: [],
+            answeredTeams: [],
             lastActivity: new Date().toISOString(),
         };
         rooms.set(roomId, room);
@@ -126,51 +124,36 @@ export const store = {
         return undefined;
     },
 
-    // Player operations
-    addPlayer(roomId: string, player: Player): Room | undefined {
+    // Team connection operations
+    updateTeamSocket(roomId: string, teamId: string, socketId: string): Team | undefined {
         const room = rooms.get(roomId);
         if (room) {
-            room.players.push(player);
-            room.lastActivity = new Date().toISOString();
-            rooms.set(roomId, room);
-            storage.saveRoom(room);
-            return room;
-        }
-        return undefined;
-    },
-
-    getPlayer(roomId: string, playerId: string): Player | undefined {
-        const room = rooms.get(roomId);
-        return room?.players.find((p) => p.id === playerId);
-    },
-
-    getPlayerBySocketId(roomId: string, socketId: string): Player | undefined {
-        const room = rooms.get(roomId);
-        return room?.players.find((p) => p.socketId === socketId);
-    },
-
-    updatePlayerSocket(roomId: string, playerId: string, socketId: string): Player | undefined {
-        const room = rooms.get(roomId);
-        if (room) {
-            const player = room.players.find((p) => p.id === playerId);
-            if (player) {
-                player.socketId = socketId;
-                player.isConnected = true;
+            const team = room.teams.find((t) => t.id === teamId);
+            if (team) {
+                team.socketId = socketId;
+                team.isConnected = true;
                 rooms.set(roomId, room);
-                return player;
+                storage.saveRoom(room);
+                return team;
             }
         }
         return undefined;
     },
 
-    setPlayerDisconnected(roomId: string, socketId: string): Player | undefined {
+    getTeamBySocketId(roomId: string, socketId: string): Team | undefined {
+        const room = rooms.get(roomId);
+        return room?.teams.find((t) => t.socketId === socketId);
+    },
+
+    setTeamDisconnected(roomId: string, socketId: string): Team | undefined {
         const room = rooms.get(roomId);
         if (room) {
-            const player = room.players.find((p) => p.socketId === socketId);
-            if (player) {
-                player.isConnected = false;
+            const team = room.teams.find((t) => t.socketId === socketId);
+            if (team) {
+                team.isConnected = false;
                 rooms.set(roomId, room);
-                return player;
+                storage.saveRoom(room);
+                return team;
             }
         }
         return undefined;
@@ -205,13 +188,9 @@ export const store = {
                 console.log(`[Timer] Started for room ${roomId}: ${duration}s`);
             }
 
-            room.buzzerState = {
-                isOpen: true,
-                winnerId: undefined,
-                winnerTeamId: undefined,
-                winnerTimestamp: undefined,
-                lockedTeams: room.buzzerState.lockedTeams,
-            };
+            room.buzzerState.isOpen = true;
+            room.buzzerState.winnerTeamId = undefined;
+            room.buzzerState.winnerTimestamp = undefined;
             room.status = "BUZZ_OPEN";
             room.timer = timerState;
             room.lastActivity = new Date().toISOString();
@@ -259,7 +238,7 @@ export const store = {
         }
     },
 
-    setBuzzWinner(roomId: string, playerId: string, teamId: string, timestamp?: number): Room | undefined {
+    setBuzzWinner(roomId: string, teamId: string, timestamp?: number): Room | undefined {
         const room = rooms.get(roomId);
         if (room && room.buzzerState.isOpen) {
             // Clear timer if someone buzzes in buzzer mode (assuming logic: buzz stops timer?)
@@ -277,13 +256,9 @@ export const store = {
                 timerTimeouts.delete(roomId);
             }
 
-            room.buzzerState = {
-                isOpen: false,
-                winnerId: playerId,
-                winnerTeamId: teamId,
-                winnerTimestamp: timestamp || Date.now(),
-                lockedTeams: room.buzzerState.lockedTeams,
-            };
+            room.buzzerState.isOpen = false;
+            room.buzzerState.winnerTeamId = teamId;
+            room.buzzerState.winnerTimestamp = timestamp || Date.now();
             room.status = "BUZZ_LOCKED";
             room.timer = undefined;
             room.lastActivity = new Date().toISOString();
@@ -314,13 +289,10 @@ export const store = {
                 timerTimeouts.delete(roomId);
             }
 
-            room.buzzerState = {
-                isOpen: false,
-                winnerId: undefined,
-                winnerTeamId: undefined,
-                winnerTimestamp: undefined,
-                lockedTeams: [],
-            };
+            room.buzzerState.isOpen = false;
+            room.buzzerState.winnerTeamId = undefined;
+            room.buzzerState.winnerTimestamp = undefined;
+            room.buzzerState.lockedTeams = [];
             room.timer = undefined;
             rooms.set(roomId, room);
             storage.saveRoom(room);
@@ -350,21 +322,21 @@ export const store = {
         return undefined;
     },
 
-    // Track answered players for MC/TF
-    addAnsweredPlayer(roomId: string, playerId: string): Room | undefined {
+    // Track answered teams for MC/TF
+    addAnsweredTeam(roomId: string, teamId: string): Room | undefined {
         const room = rooms.get(roomId);
-        if (room && !room.answeredPlayers.includes(playerId)) {
-            room.answeredPlayers.push(playerId);
+        if (room && !room.answeredTeams.includes(teamId)) {
+            room.answeredTeams.push(teamId);
             rooms.set(roomId, room);
             return room;
         }
         return room;
     },
 
-    resetAnsweredPlayers(roomId: string): Room | undefined {
+    resetAnsweredTeams(roomId: string): Room | undefined {
         const room = rooms.get(roomId);
         if (room) {
-            room.answeredPlayers = [];
+            room.answeredTeams = [];
             rooms.set(roomId, room);
             return room;
         }
@@ -436,20 +408,20 @@ export const store = {
         console.log(`[Store] Loaded ${loadedRooms.length} room(s) from storage`);
     },
 
-    // Cleanup timer if all players are disconnected (prevent resource waste)
+    // Cleanup timer if all teams are disconnected (prevent resource waste)
     cleanupTimerIfRoomEmpty(roomId: string): void {
         const room = rooms.get(roomId);
         if (!room) return;
 
-        // Check if ALL players are disconnected
-        const hasConnectedPlayers = room.players.some(p => p.isConnected);
+        // Check if ALL teams are disconnected
+        const hasConnectedTeams = room.teams.some(t => t.isConnected);
 
-        if (!hasConnectedPlayers && room.players.length > 0) {
-            // All players disconnected, clear timer to save resources
+        if (!hasConnectedTeams && room.teams.length > 0) {
+            // All teams disconnected, clear timer to save resources
             if (timerTimeouts.has(roomId)) {
                 clearTimeout(timerTimeouts.get(roomId));
                 timerTimeouts.delete(roomId);
-                console.log(`[Store] Cleared timer for room ${roomId} (all players disconnected)`);
+                console.log(`[Store] Cleared timer for room ${roomId} (all teams disconnected)`);
             }
         }
     },

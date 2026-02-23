@@ -3,7 +3,7 @@
 import { useState, useEffect, use, useRef } from "react";
 import { useSocket } from "@/lib/useSocket";
 import Image from "next/image";
-import { Room, Round, Player, Team, Game } from "@/types/game";
+import { Room, Round, Team, Game } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 import MediaPlayer from "@/components/MediaPlayer";
 import QRCode from "qrcode";
@@ -17,7 +17,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     const [room, setRoom] = useState<Room | null>(null);
     const [game, setGame] = useState<Game | null>(null);
     const [currentRound, setCurrentRound] = useState<Round | null>(null);
-    const [buzzWinner, setBuzzWinner] = useState<{ player: Player; team: Team } | null>(null);
+    const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
     const [lastAnswer, setLastAnswer] = useState<{
         correct: boolean;
         team: Team;
@@ -103,8 +103,8 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             setBuzzWinner(null);
         });
 
-        socket.on("BUZZ_WINNER", (data: { player: Player; team: Team }) => {
-            console.log("[Screen] 🏆 BUZZ_WINNER received:", data.player.name);
+        socket.on("BUZZ_WINNER", (data: { team: Team }) => {
+            console.log("[Screen] 🏆 BUZZ_WINNER received for team:", data.team.name);
             setBuzzWinner(data);
             playSound("buzz");
         });
@@ -292,7 +292,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                     </div>
                 </div>
 
-                {/* Right Side: Players & Teams */}
+                {/* Right Side: Teams only (1 telefono per squadra) */}
                 <div className="w-1/3 pl-8 flex flex-col">
                     <div className="mb-8">
                         <h2 className="text-3xl font-bold mb-4 border-b border-white/10 pb-2">
@@ -309,8 +309,8 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                                         style={{ borderLeft: `6px solid ${team.color}` }}
                                     >
                                         <span className="text-2xl font-bold">{team.name}</span>
-                                        <span className="text-xl px-3 py-1 bg-black/20 rounded-lg">
-                                            {room.players.filter((p) => p.teamId === team.id).length} 👤
+                                        <span className="text-sm px-3 py-1 bg-black/20 rounded-lg">
+                                            1 telefono
                                         </span>
                                     </div>
                                 ))}
@@ -318,26 +318,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                         )}
                     </div>
 
-                    <div className="flex-1 overflow-auto">
-                        <h2 className="text-2xl font-bold mb-4 border-b border-white/10 pb-2">
-                            Giocatori <span className="text-muted-foreground text-lg">({room.players.length})</span>
-                        </h2>
-                        <div className="flex flex-wrap gap-2">
-                            {room.players.map((player) => {
-                                const team = room.teams.find(t => t.id === player.teamId);
-                                return (
-                                    <span
-                                        key={player.id}
-                                        className="px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm flex items-center gap-2"
-                                        style={team ? { borderColor: team.color } : {}}
-                                    >
-                                        <span className={`w-2 h-2 rounded-full ${player.isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
-                                        {player.name}
-                                    </span>
-                                );
-                            })}
-                        </div>
-                    </div>
+                    {/* Nessuna lista giocatori: ogni telefono rappresenta una squadra */}
                 </div>
             </div>
         );
@@ -401,12 +382,6 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                             {buzzWinner ? (
                                 <>
                                     <p className="text-lg text-muted mb-2">HA BUZZATO!</p>
-                                    <p
-                                        className="text-4xl font-bold"
-                                        style={{ color: buzzWinner.team.color }}
-                                    >
-                                        {buzzWinner.player.name}
-                                    </p>
                                     <p className="text-2xl" style={{ color: buzzWinner.team.color }}>
                                         {buzzWinner.team.name}
                                     </p>

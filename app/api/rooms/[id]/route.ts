@@ -13,7 +13,7 @@ export async function POST(
         const { id: rawRoomId } = await params;
         const roomId = rawRoomId.toUpperCase(); // Normalize to uppercase
         const body = await request.json();
-        const { action, playerId, teamId, playerName, teamName, color } = body;
+        const { action, teamId, teamName, color } = body;
 
         if (action === "UPDATE_SCORE") {
             const auth = requireAdmin(request);
@@ -27,33 +27,10 @@ export async function POST(
 
         switch (action) {
             case "BUZZ":
-                if (room.buzzerState.isOpen && playerId) {
-                    const player = store.getPlayer(roomId, playerId);
-                    if (player && !room.buzzerState.lockedTeams.includes(player.teamId)) {
-                        store.setBuzzWinner(roomId, playerId, player.teamId);
-                    }
-                }
-                break;
-
-            case "JOIN_ROOM":
-                if (playerName) {
-                    const player = {
-                        id: crypto.randomUUID(),
-                        socketId: "",
-                        name: playerName,
-                        teamId: "",
-                        isConnected: true,
-                    };
-                    store.addPlayer(roomId, player);
-                    return NextResponse.json({ player, room: store.getRoom(roomId) });
-                }
-                break;
-
-            case "JOIN_TEAM":
-                if (playerId && teamId) {
-                    const player = store.getPlayer(roomId, playerId);
-                    if (player) {
-                        player.teamId = teamId;
+                if (room.buzzerState.isOpen && teamId) {
+                    const team = store.getTeam(roomId, teamId);
+                    if (team && !room.buzzerState.lockedTeams.includes(team.id)) {
+                        store.setBuzzWinner(roomId, team.id);
                     }
                 }
                 break;
@@ -67,12 +44,6 @@ export async function POST(
                         score: 0,
                     };
                     store.addTeam(roomId, team);
-                    if (playerId) {
-                        const player = store.getPlayer(roomId, playerId);
-                        if (player) {
-                            player.teamId = team.id;
-                        }
-                    }
                     return NextResponse.json({ team, room: store.getRoom(roomId) });
                 }
                 break;
@@ -89,12 +60,12 @@ export async function POST(
                 break;
 
             case "SUBMIT_ANSWER":
-                if (playerId && typeof body.answer === "string") {
-                    const player = store.getPlayer(roomId, playerId);
-                    if (!player) {
-                        return NextResponse.json({ error: "Player not found" }, { status: 404 });
+                if (teamId && typeof body.answer === "string") {
+                    const team = store.getTeam(roomId, teamId);
+                    if (!team) {
+                        return NextResponse.json({ error: "Team not found" }, { status: 404 });
                     }
-                    if (room.answeredPlayers.includes(playerId)) {
+                    if (room.answeredTeams.includes(teamId)) {
                         return NextResponse.json({ room: store.getRoom(roomId) });
                     }
 
@@ -124,13 +95,13 @@ export async function POST(
                         return NextResponse.json({ error: "Correct answer not configured" }, { status: 400 });
                     }
 
-                    store.addAnsweredPlayer(roomId, playerId);
+                    store.addAnsweredTeam(roomId, teamId);
 
                     const isCorrect = round.correctAnswer === body.answer;
                     if (isCorrect) {
-                        store.updateTeamScore(roomId, player.teamId, round.points);
+                        store.updateTeamScore(roomId, team.id, round.points);
                     } else if (round.penalty > 0) {
-                        store.updateTeamScore(roomId, player.teamId, -round.penalty);
+                        store.updateTeamScore(roomId, team.id, -round.penalty);
                     }
                 }
                 break;

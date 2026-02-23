@@ -4,7 +4,7 @@ import { useState, useEffect, use, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { useSocket } from "@/lib/useSocket";
-import { Room, Game, Player, Team } from "@/types/game";
+import { Room, Game, Team } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 
 export default function LiveGameControl({
@@ -24,7 +24,7 @@ export default function LiveGameControl({
     const [room, setRoom] = useState<Room | null>(null);
     const [qrCode, setQrCode] = useState<string>("");
     const [joinUrl, setJoinUrl] = useState<string>("");
-    const [buzzWinner, setBuzzWinner] = useState<{ player: Player; team: Team } | null>(null);
+    const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
 
     useEffect(() => {
         if (!roomId) {
@@ -79,7 +79,7 @@ export default function LiveGameControl({
 
         socket.on("ROOM_STATE", (updatedRoom: Room) => {
             setRoom(updatedRoom);
-            if (!updatedRoom.buzzerState?.winnerId || ["ROUND_INTRO", "ROUND_END", "GAME_END"].includes(updatedRoom.status)) {
+            if (!updatedRoom.buzzerState?.winnerTeamId || ["ROUND_INTRO", "ROUND_END", "GAME_END"].includes(updatedRoom.status)) {
                 setBuzzWinner(null);
             }
         });
@@ -90,7 +90,7 @@ export default function LiveGameControl({
 
         socket.on("BUZZ_OPEN", () => { });
 
-        socket.on("BUZZ_WINNER", (data: { player: Player; team: Team }) => {
+        socket.on("BUZZ_WINNER", (data: { team: Team }) => {
             setBuzzWinner(data);
         });
 
@@ -179,7 +179,7 @@ export default function LiveGameControl({
                             </span>
                             <span>Room: {roomId}</span>
                             <span>
-                                {room.players.length} giocatori · {room.teams.length} squadre
+                                {room.teams.length} squadre
                             </span>
                         </div>
                     </div>
@@ -230,7 +230,7 @@ export default function LiveGameControl({
                             {isLobby ? (
                                 <div className="text-center py-8">
                                     <p className="text-muted mb-4">
-                                        Invita i giocatori scansionando il QR code
+                                        Invita le squadre scansionando il QR code
                                     </p>
                                     {qrCode && (
                                         <div className="inline-block bg-white p-4 rounded-lg">
@@ -277,12 +277,11 @@ export default function LiveGameControl({
                             ) : null}
                         </div>
 
-                        {/* Buzz Winner Display */}
+                        {/* Buzz Winner Display (per squadra) */}
                         {buzzWinner && (
                             <div className="card bg-gradient-to-r from-secondary to-green-400 text-white">
                                 <div className="text-center py-4">
                                     <p className="text-sm uppercase tracking-wide opacity-80">Ha Buzzato!</p>
-                                    <p className="text-3xl font-bold">{buzzWinner.player.name}</p>
                                     <p className="text-lg" style={{ color: buzzWinner.team.color }}>
                                         {buzzWinner.team.name}
                                     </p>
@@ -340,11 +339,11 @@ export default function LiveGameControl({
                                     </div>
                                 )}
 
-                                {/* MC / TF CONTROLS — Players answer themselves */}
+                                {/* MC / TF CONTROLS — Le squadre rispondono dal loro telefono */}
                                 {(roundType === "MULTIPLE_CHOICE" || roundType === "TRUE_FALSE") && (
                                     <div className="text-center py-4">
                                         <p className="text-muted-foreground text-sm mb-3">
-                                            I giocatori rispondono dal telefono.
+                                            Le squadre rispondono dal telefono.
                                         </p>
                                         <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-sm">
                                             <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
@@ -426,7 +425,7 @@ export default function LiveGameControl({
                         )}
                     </div>
 
-                    {/* Sidebar - Scoreboard & Players */}
+                    {/* Sidebar - Scoreboard */}
                     <div className="flex flex-col gap-4">
                         <div className="card">
                             <h3 className="font-bold mb-4">Classifica (Audit)</h3>
@@ -480,34 +479,7 @@ export default function LiveGameControl({
                             )}
                         </div>
 
-                        <div className="card">
-                            <h3 className="font-bold mb-4">
-                                Giocatori ({room.players.length})
-                            </h3>
-                            {room.players.length > 0 ? (
-                                <div className="flex flex-col gap-2">
-                                    {room.players.map((player) => {
-                                        const team = room.teams.find((t) => t.id === player.teamId);
-                                        return (
-                                            <div
-                                                key={player.id}
-                                                className="flex items-center gap-2 text-sm"
-                                            >
-                                                <span
-                                                    className={`w-2 h-2 rounded-full ${player.isConnected ? "bg-secondary" : "bg-muted"}`}
-                                                />
-                                                <span>{player.name}</span>
-                                                {team && (
-                                                    <span className="text-muted">({team.name})</span>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <p className="text-muted text-sm">Nessun giocatore</p>
-                            )}
-                        </div>
+                        {/* Nessuna lista giocatori: ogni telefono rappresenta una squadra */}
                     </div>
                 </div>
             </div>

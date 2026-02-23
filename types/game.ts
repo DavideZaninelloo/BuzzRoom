@@ -31,10 +31,9 @@ export interface Room {
     status: RoomStatus;
     currentRoundIndex: number;
     teams: Team[];
-    players: Player[];
     buzzerState: BuzzerState;
     revealedAnswers: number[]; // Indices of revealed list answers
-    answeredPlayers: string[]; // IDs of players who have answered current round
+    answeredTeams: string[]; // IDs of teams who have answered current round
     lastActivity: string; // ISO timestamp of last room activity
     timer?: { duration: number; expiresAt: number }; // Active timer state
     answersOpenAt?: number; // Epoch ms when MC/TF answers can be shown/accepted
@@ -55,19 +54,12 @@ export interface Team {
     name: string;
     color: string;
     score: number;
-}
-
-export interface Player {
-    id: string;
-    socketId: string;
-    name: string;
-    teamId: string;
-    isConnected: boolean;
+    socketId?: string; // Socket associato al telefono della squadra
+    isConnected?: boolean; // Stato di connessione del telefono della squadra
 }
 
 export interface BuzzerState {
     isOpen: boolean;
-    winnerId?: string; // Player ID che ha buzzato
     winnerTeamId?: string;
     winnerTimestamp?: number; // Timestamp del primo buzz
     lockedTeams: string[]; // Team che non possono più buzzare
@@ -76,7 +68,6 @@ export interface BuzzerState {
 // Socket Events Types
 export interface JoinRoomPayload {
     roomId: string;
-    playerName: string;
 }
 
 export interface CreateTeamPayload {
@@ -92,7 +83,7 @@ export interface JoinTeamPayload {
 
 export interface BuzzPayload {
     roomId: string;
-    playerId: string;
+    teamId: string;
 }
 
 export interface AdminPayload {
@@ -105,7 +96,7 @@ export interface MarkAnswerPayload {
 
 export interface SubmitAnswerPayload {
     roomId: string;
-    playerId: string;
+    teamId: string;
     answer: string;
 }
 

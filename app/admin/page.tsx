@@ -219,10 +219,7 @@ export default function AdminDashboard() {
 
                                             <div className="flex flex-wrap gap-2 text-xs">
                                                 <span className="bg-white/5 px-2 py-1 rounded">
-                                                    👥 {room.players.length} player{room.players.length !== 1 ? "s" : ""}
-                                                </span>
-                                                <span className="bg-white/5 px-2 py-1 rounded">
-                                                    🏆 {room.teams.length} team{room.teams.length !== 1 ? "s" : ""}
+                                                    🏆 {(room.teams ?? []).length} squadr{(room.teams ?? []).length !== 1 ? "e" : "a"}
                                                 </span>
                                                 <span className="bg-white/5 px-2 py-1 rounded">
                                                     📍 Round {room.currentRoundIndex + 1}

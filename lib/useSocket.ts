@@ -87,8 +87,8 @@ export function useSocket(options: UseSocketOptions = {}) {
         // Forward all events to the callback
         const eventNames = [
             "ROOM_STATE",
-            "PLAYER_JOINED",
             "TEAM_CREATED",
+            "MY_TEAM",
             "ROUND_START",
             "BUZZ_OPEN",
             "BUZZ_CLOSED",
@@ -99,8 +99,8 @@ export function useSocket(options: UseSocketOptions = {}) {
             "SCORE_UPDATE",
             "ROUND_END",
             "GAME_END",
-            "PLAYER_DISCONNECTED",
-            "PLAYER_RECONNECTED",
+            "TEAM_DISCONNECTED",
+            "TEAM_RECONNECTED",
             "TIMER_EXPIRED",
             "ERROR",
         ];
@@ -142,28 +142,22 @@ export function useSocket(options: UseSocketOptions = {}) {
         const p = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
 
         switch (eventName) {
-            case "JOIN_ROOM":
-                action = "JOIN_ROOM";
-                body.playerName = p.playerName;
-                break;
             case "CREATE_TEAM":
                 action = "CREATE_TEAM";
                 body.teamName = p.teamName;
                 body.color = p.color;
-                body.playerId = p.playerId;
                 break;
             case "JOIN_TEAM":
                 action = "JOIN_TEAM";
-                body.playerId = p.playerId;
                 body.teamId = p.teamId;
                 break;
             case "BUZZ":
                 action = "BUZZ";
-                body.playerId = p.playerId;
+                body.teamId = p.teamId;
                 break;
             case "SUBMIT_ANSWER":
                 action = "SUBMIT_ANSWER";
-                body.playerId = p.playerId;
+                body.teamId = p.teamId;
                 body.answer = p.answer;
                 break;
             case "UPDATE_SCORE":
