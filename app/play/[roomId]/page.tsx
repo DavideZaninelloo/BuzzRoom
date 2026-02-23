@@ -89,13 +89,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             setError(null);
 
             // Determina la nostra squadra a partire dall'ID salvato (se esiste)
-            let currentTeamId: string | null = myTeam?.id ?? null;
+            // FIX: use myTeamRef.current (always current) instead of stale closure value
+            let currentTeamId: string | null = myTeamRef.current?.id ?? null;
             if (!currentTeamId) {
                 try {
                     const saved = localStorage.getItem(`team_${roomId}`);
                     if (saved) {
                         const session = JSON.parse(saved) as { teamId: string };
-                        currentTeamId = session.teamId;
+                        currentTeamId = session.teamId ?? null;
                     }
                 } catch {
                     currentTeamId = null;
@@ -112,7 +113,8 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     }
                 }
             }
-        }, [myTeam?.id, roomId]),
+        // FIX: removed myTeam?.id from deps — we now read from myTeamRef.current (always current, no stale closure)
+        }, [roomId]),
         onEvent: useCallback((eventName: string, data: unknown) => {
             console.log(`[Player] 🎯 Event received: ${eventName}`, data);
             switch (eventName) {

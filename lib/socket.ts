@@ -91,8 +91,8 @@ export function initSocket(io: Server): void {
             store.addTeam(roomId, team);
 
             io.to(roomId).emit("TEAM_CREATED", team);
-            // Notifica solo al creatore qual è la sua squadra
-            socket.emit("MY_TEAM", team);
+            // FIX: wrap in { team } so client can correctly destructure payload.team
+            socket.emit("MY_TEAM", { team });
             const updatedRoom = store.getRoom(roomId);
             if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
@@ -111,7 +111,8 @@ export function initSocket(io: Server): void {
 
             const team = store.updateTeamSocket(roomId, teamId, socket.id);
             if (team) {
-                socket.emit("MY_TEAM", team);
+                // FIX: wrap in { team } to match client handler expectation
+                socket.emit("MY_TEAM", { team });
                 const updatedRoom = store.getRoom(roomId);
                 if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Team ${team.name} associated to socket ${socket.id} in room ${roomId}`);
