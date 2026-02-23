@@ -10,8 +10,19 @@ import {
     AdminPayload,
     SubmitAnswerPayload,
     RevealAnswerPayload,
+    Room,
     Team,
 } from "../types/game";
+
+// Helper: broadcast ROOM_STATE with server timestamp for clock sync
+function broadcastRoomState(io: Server, roomId: string, room: Room): void {
+    io.to(roomId).emit("ROOM_STATE", { ...room, serverTimestamp: Date.now() });
+}
+
+// Helper: send ROOM_STATE to a single socket with server timestamp
+function sendRoomState(socket: Socket, room: Room): void {
+    socket.emit("ROOM_STATE", { ...room, serverTimestamp: Date.now() });
+}
 
 export function initSocket(io: Server): void {
     io.on("connection", (socket: Socket) => {
@@ -37,7 +48,7 @@ export function initSocket(io: Server): void {
 
             // Send current room state to the new player
             const currentRoom = store.getRoom(roomId);
-            socket.emit("ROOM_STATE", currentRoom);
+            if (currentRoom) sendRoomState(socket, currentRoom);
 
             // If a round is in progress, also send the current round data
             if (currentRoom && currentRoom.status !== "LOBBY" && currentRoom.status !== "GAME_END") {
@@ -49,6 +60,7 @@ export function initSocket(io: Server): void {
                         socket.emit("ROUND_START", {
                             round,
                             roundIndex: currentRoom.currentRoundIndex,
+                            answersOpenAt: currentRoom.answersOpenAt,
                         });
                     }
                 }
@@ -81,7 +93,8 @@ export function initSocket(io: Server): void {
             io.to(roomId).emit("TEAM_CREATED", team);
             // Notifica solo al creatore qual è la sua squadra
             socket.emit("MY_TEAM", team);
-            io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+            const updatedRoom = store.getRoom(roomId);
+            if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
             console.log(`[Socket] Team ${teamName} created in room ${roomId}`);
         });
@@ -98,7 +111,9 @@ export function initSocket(io: Server): void {
 
             const team = store.updateTeamSocket(roomId, teamId, socket.id);
             if (team) {
-                io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+                socket.emit("MY_TEAM", team);
+                const updatedRoom = store.getRoom(roomId);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Team ${team.name} associated to socket ${socket.id} in room ${roomId}`);
             }
         });
@@ -119,13 +134,20 @@ export function initSocket(io: Server): void {
                 return;
             }
 
-            // Determine team: prefer payload teamId, fallback to socket mapping
-            const team =
-                (payloadTeamId && store.getTeam(roomId, payloadTeamId)) ||
-                store.getTeamBySocketId(roomId, socket.id);
+            // FIX: Prefer team lookup by socket ID to prevent spoofing
+            const teamBySocket = store.getTeamBySocketId(roomId, socket.id);
+            const teamByPayload = payloadTeamId ? store.getTeam(roomId, payloadTeamId) : undefined;
+            const team = teamBySocket || teamByPayload;
 
             if (!team) {
                 socket.emit("ERROR", { message: "Team not found" });
+                return;
+            }
+
+            // FIX: Validate socket ownership — reject if team has a different socket registered
+            if (team.socketId && team.socketId !== socket.id) {
+                console.warn(`[Socket] BUZZ rejected: socket ${socket.id} doesn't own team ${team.name} (owner: ${team.socketId})`);
+                socket.emit("ERROR", { message: "Socket mismatch — riconnettiti per giocare" });
                 return;
             }
 
@@ -140,7 +162,6 @@ export function initSocket(io: Server): void {
 
             // Check if someone already buzzed
             if (room.buzzerState.winnerTeamId && room.buzzerState.winnerTimestamp) {
-                // Someone already buzzed, ignore this one
                 console.log(`[Socket] Team ${team.name} buzzed late (${buzzTimestamp - room.buzzerState.winnerTimestamp}ms after winner)`);
                 return;
             }
@@ -149,7 +170,7 @@ export function initSocket(io: Server): void {
             const updatedRoom = store.setBuzzWinner(roomId, team.id, buzzTimestamp);
             if (updatedRoom) {
                 io.to(roomId).emit("BUZZ_WINNER", { team });
-                io.to(roomId).emit("ROOM_STATE", updatedRoom);
+                broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Team ${team.name} buzzed first in room ${roomId} at ${buzzTimestamp}`);
             }
         });
@@ -165,7 +186,7 @@ export function initSocket(io: Server): void {
             if (team) {
                 socket.join(roomId);
                 const currentRoom = store.getRoom(roomId);
-                socket.emit("ROOM_STATE", currentRoom);
+                if (currentRoom) sendRoomState(socket, currentRoom);
 
                 // If a round is in progress, also send the current round data
                 if (currentRoom && currentRoom.status !== "LOBBY" && currentRoom.status !== "GAME_END") {
@@ -177,6 +198,7 @@ export function initSocket(io: Server): void {
                             socket.emit("ROUND_START", {
                                 round,
                                 roundIndex: currentRoom.currentRoundIndex,
+                                answersOpenAt: currentRoom.answersOpenAt,
                             });
                         }
                     }
@@ -229,11 +251,15 @@ export function initSocket(io: Server): void {
                 mediaRevealed: false,
             });
 
+            // FIX: Include answersOpenAt in ROUND_START payload so clients don't need to wait for ROOM_STATE
             io.to(roomId).emit("ROUND_START", {
                 round,
                 roundIndex: room.currentRoundIndex,
+                answersOpenAt,
             });
-            io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+
+            const updatedRoom = store.getRoom(roomId);
+            if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
             console.log(`[Socket] Round ${room.currentRoundIndex + 1} started in room ${roomId}, sent to ${io.sockets.adapter.rooms.get(roomId)?.size || 0} clients`);
         });
@@ -244,8 +270,9 @@ export function initSocket(io: Server): void {
             const updatedRoom = store.openBuzzer(roomId);
 
             if (updatedRoom) {
-                io.to(roomId).emit("BUZZ_OPEN", {});
-                io.to(roomId).emit("ROOM_STATE", updatedRoom);
+                // FIX: Include lockedTeams in BUZZ_OPEN so clients can immediately update lock state
+                io.to(roomId).emit("BUZZ_OPEN", { lockedTeams: updatedRoom.buzzerState.lockedTeams });
+                broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Buzzer opened in room ${roomId}`);
             }
         });
@@ -257,7 +284,7 @@ export function initSocket(io: Server): void {
 
             if (updatedRoom) {
                 io.to(roomId).emit("BUZZ_CLOSED", {});
-                io.to(roomId).emit("ROOM_STATE", updatedRoom);
+                broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Buzzer closed in room ${roomId}`);
             }
         });
@@ -277,16 +304,21 @@ export function initSocket(io: Server): void {
 
             const round = game.rounds[room.currentRoundIndex];
             const points = round?.points || 10;
+            const teamId = room.buzzerState.winnerTeamId;
 
-            store.updateTeamScore(roomId, room.buzzerState.winnerTeamId, points);
+            const teamBefore = store.getTeam(roomId, teamId);
+            const oldScore = teamBefore?.score ?? 0;
+
+            store.updateTeamScore(roomId, teamId, points);
             store.updateRoom(roomId, { status: "SCORING" });
 
-            const team = store.getTeam(roomId, room.buzzerState.winnerTeamId);
+            const team = store.getTeam(roomId, teamId);
             const updatedRoom = store.getRoom(roomId);
 
             io.to(roomId).emit("ANSWER_CORRECT", { team, points });
-            io.to(roomId).emit("SCORE_UPDATE", updatedRoom?.teams);
-            io.to(roomId).emit("ROOM_STATE", updatedRoom);
+            // FIX: Dedicated SCORE_UPDATED event with delta for immediate score animation
+            io.to(roomId).emit("SCORE_UPDATED", { teamId, points, newScore: (team?.score ?? oldScore + points) });
+            if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
             console.log(`[Socket] Correct answer! Team ${team?.name} earned ${points} points`);
         });
@@ -320,9 +352,16 @@ export function initSocket(io: Server): void {
 
             io.to(roomId).emit("ANSWER_WRONG", { team, penalty });
 
+            // FIX: Emit TEAM_LOCKED immediately so clients update UI without waiting for ROOM_STATE
+            io.to(roomId).emit("TEAM_LOCKED", { teamId });
+
+            // FIX: Emit SCORE_UPDATED with delta
+            if (penalty > 0) {
+                io.to(roomId).emit("SCORE_UPDATED", { teamId, points: -penalty, newScore: team?.score ?? 0 });
+            }
+
             // If allowRetry is enabled, reopen buzzer for other teams
             if (round?.allowRetry) {
-                // Reopen buzzer but keep locked teams (persist to storage)
                 const updatedRoom = store.updateRoom(roomId, {
                     status: "BUZZ_OPEN",
                     buzzerState: {
@@ -334,15 +373,16 @@ export function initSocket(io: Server): void {
                 });
 
                 if (updatedRoom) {
+                    // FIX: Include lockedTeams in BUZZ_OPEN for immediate client-side lock update
                     io.to(roomId).emit("BUZZ_OPEN", { lockedTeams: updatedRoom.buzzerState.lockedTeams });
-                    io.to(roomId).emit("ROOM_STATE", updatedRoom);
+                    broadcastRoomState(io, roomId, updatedRoom);
                 }
             } else {
                 store.updateRoom(roomId, { status: "ROUND_END" });
                 io.to(roomId).emit("ROUND_END", {});
+                const updatedRoom = store.getRoom(roomId);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
             }
-
-            io.to(roomId).emit("SCORE_UPDATE", store.getRoom(roomId)?.teams);
 
             console.log(`[Socket] Wrong answer! Team ${team?.name} penalized ${penalty} points`);
         });
@@ -371,7 +411,7 @@ export function initSocket(io: Server): void {
                 );
 
                 io.to(roomId).emit("GAME_END", { winner });
-                io.to(roomId).emit("ROOM_STATE", updatedRoom);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Game ended in room ${roomId}. Winner: ${winner?.name}`);
             } else {
                 const nextRound = game.rounds[nextIndex];
@@ -388,9 +428,11 @@ export function initSocket(io: Server): void {
 
                 io.to(roomId).emit("ROUND_END", {});
                 if (nextRound) {
-                    io.to(roomId).emit("ROUND_START", { round: nextRound, roundIndex: nextIndex });
+                    // FIX: Include answersOpenAt in ROUND_START payload
+                    io.to(roomId).emit("ROUND_START", { round: nextRound, roundIndex: nextIndex, answersOpenAt });
                 }
-                io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+                const updatedRoom = store.getRoom(roomId);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Moving to round ${nextIndex + 1} in room ${roomId}`);
             }
         });
@@ -406,7 +448,7 @@ export function initSocket(io: Server): void {
             }
 
             socket.join(roomId);
-            socket.emit("ROOM_STATE", room);
+            sendRoomState(socket, room);
 
             // If a round is in progress, also send the current round data
             if (room.status !== "LOBBY" && room.status !== "GAME_END") {
@@ -418,6 +460,7 @@ export function initSocket(io: Server): void {
                         socket.emit("ROUND_START", {
                             round,
                             roundIndex: room.currentRoundIndex,
+                            answersOpenAt: room.answersOpenAt,
                         });
                     }
                 }
@@ -436,9 +479,18 @@ export function initSocket(io: Server): void {
                 return;
             }
 
-            const team = store.getTeam(roomId, teamId);
+            // FIX: Validate socket ownership
+            const teamBySocket = store.getTeamBySocketId(roomId, socket.id);
+            const teamByPayload = store.getTeam(roomId, teamId);
+            const team = teamBySocket || teamByPayload;
+
             if (!team) {
                 socket.emit("ERROR", { message: "Team not found" });
+                return;
+            }
+
+            if (team.socketId && team.socketId !== socket.id) {
+                socket.emit("ERROR", { message: "Socket mismatch — riconnettiti per giocare" });
                 return;
             }
 
@@ -477,19 +529,19 @@ export function initSocket(io: Server): void {
                 return;
             }
 
-            // team already loaded above
-
             // Check if the answer is correct
             const isCorrect = round.correctAnswer === answer;
 
             if (isCorrect) {
+                const oldScore = team.score;
                 store.updateTeamScore(roomId, team.id, round.points);
-                // Keep status as it is (waiting for others or admin to proceed)
-                // store.updateRoom(roomId, { status: "SCORING" }); // Don't change status immediately for MC/TF
 
-                io.to(roomId).emit("ANSWER_CORRECT", { team: store.getTeam(roomId, team.id), points: round.points });
-                io.to(roomId).emit("SCORE_UPDATE", store.getRoom(roomId)?.teams);
-                io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+                const updatedTeam = store.getTeam(roomId, team.id);
+                io.to(roomId).emit("ANSWER_CORRECT", { team: updatedTeam, points: round.points });
+                // FIX: Dedicated SCORE_UPDATED event with delta
+                io.to(roomId).emit("SCORE_UPDATED", { teamId: team.id, points: round.points, newScore: (updatedTeam?.score ?? oldScore + round.points) });
+                const updatedRoom = store.getRoom(roomId);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
                 console.log(`[Socket] Team ${team.name} answered correctly! +${round.points}`);
             } else {
@@ -498,9 +550,14 @@ export function initSocket(io: Server): void {
                     store.updateTeamScore(roomId, team.id, -round.penalty);
                 }
 
-                io.to(roomId).emit("ANSWER_WRONG", { team: store.getTeam(roomId, team.id), penalty: round.penalty });
-                io.to(roomId).emit("SCORE_UPDATE", store.getRoom(roomId)?.teams);
-                io.to(roomId).emit("ROOM_STATE", store.getRoom(roomId));
+                const updatedTeam = store.getTeam(roomId, team.id);
+                io.to(roomId).emit("ANSWER_WRONG", { team: updatedTeam, penalty: round.penalty });
+                // FIX: Dedicated SCORE_UPDATED event with delta
+                if (round.penalty > 0) {
+                    io.to(roomId).emit("SCORE_UPDATED", { teamId: team.id, points: -round.penalty, newScore: updatedTeam?.score ?? 0 });
+                }
+                const updatedRoom = store.getRoom(roomId);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
                 console.log(`[Socket] Team ${team.name} answered wrong! -${round.penalty}`);
             }
@@ -532,6 +589,8 @@ export function initSocket(io: Server): void {
             store.revealAnswer(roomId, answerIndex);
 
             // Award points to the team
+            const teamBefore = store.getTeam(roomId, teamId);
+            const oldScore = teamBefore?.score ?? 0;
             store.updateTeamScore(roomId, teamId, round.points);
 
             const team = store.getTeam(roomId, teamId);
@@ -542,8 +601,9 @@ export function initSocket(io: Server): void {
                 team,
                 answer: round.listAnswers?.[answerIndex] || "",
             });
-            io.to(roomId).emit("SCORE_UPDATE", updatedRoom?.teams);
-            io.to(roomId).emit("ROOM_STATE", updatedRoom);
+            // FIX: SCORE_UPDATED for list guessing too
+            io.to(roomId).emit("SCORE_UPDATED", { teamId, points: round.points, newScore: (team?.score ?? oldScore + round.points) });
+            if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
             console.log(`[Socket] Answer #${answerIndex + 1} revealed! Team ${team?.name} +${round.points}`);
         });
@@ -569,7 +629,12 @@ export function initSocket(io: Server): void {
 
             const updatedRoom = store.revealMedia(roomId);
             if (updatedRoom) {
-                io.to(roomId).emit("ROOM_STATE", updatedRoom);
+                // FIX: Dedicated MEDIA_REVEALED event so screen updates immediately without waiting for ROOM_STATE
+                io.to(roomId).emit("MEDIA_REVEALED", {
+                    mediaUrl: round.mediaUrl,
+                    mediaType: round.mediaType,
+                });
+                broadcastRoomState(io, roomId, updatedRoom);
             }
         });
 

@@ -97,11 +97,15 @@ export function useSocket(options: UseSocketOptions = {}) {
             "ANSWER_WRONG",
             "ANSWER_REVEALED",
             "SCORE_UPDATE",
+            "SCORE_UPDATED",      // FIX: dedicated score delta event
+            "TEAM_LOCKED",        // FIX: immediate team lock notification
+            "MEDIA_REVEALED",     // FIX: immediate media reveal notification
             "ROUND_END",
             "GAME_END",
             "TEAM_DISCONNECTED",
             "TEAM_RECONNECTED",
             "TIMER_EXPIRED",
+            "RECONNECT_FAILED",   // FIX: was missing from event forwarding list
             "ERROR",
         ];
 

@@ -114,7 +114,8 @@ export const store = {
         if (room) {
             const team = room.teams.find((t) => t.id === teamId);
             if (team) {
-                team.score += points;
+                // FIX: prevent negative scores
+                team.score = Math.max(0, team.score + points);
                 room.lastActivity = new Date().toISOString();
                 rooms.set(roomId, room);
                 storage.saveRoom(room);
@@ -227,12 +228,13 @@ export const store = {
         console.log(`[Timer] Expired for room ${roomId}`);
         const room = rooms.get(roomId);
         if (room && room.status === "BUZZ_OPEN") {
-            store.closeBuzzer(roomId);
-            // Notify via socket (need access to io, or let the loop handle it)
-            // Since store is separate, we rely on the caller or reference global io
+            // FIX: capture updated room from closeBuzzer before emitting
+            const updatedRoom = store.closeBuzzer(roomId);
             const io = (globalThis as typeof globalThis & { io?: SocketServer }).io;
-            if (io) {
-                io.to(roomId).emit("ROOM_STATE", room);
+            if (io && updatedRoom) {
+                // FIX: emit ROOM_STATE FIRST (with updated closed buzzer state + serverTimestamp),
+                // then TIMER_EXPIRED so clients process the correct state before the expiry signal
+                io.to(roomId).emit("ROOM_STATE", { ...updatedRoom, serverTimestamp: Date.now() });
                 io.to(roomId).emit("TIMER_EXPIRED");
             }
         }

@@ -26,6 +26,10 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     const [gameWinner, setGameWinner] = useState<Team | null>(null);
     const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
     const lastRoundIndexRef = useRef<number | null>(null);
+    // FIX: Clock offset for timer synchronization (server clock - local clock)
+    const clockOffsetRef = useRef(0);
+    // FIX: Local mediaRevealed state updated by dedicated MEDIA_REVEALED event
+    const [mediaRevealedLocal, setMediaRevealedLocal] = useState(false);
     // Timer Logic
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
     const [progress, setProgress] = useState(100);
@@ -88,7 +92,13 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                 status: updatedRoom.status,
                 buzzerOpen: updatedRoom.buzzerState?.isOpen,
             });
+            // FIX: calculate clock offset for timer synchronization
+            if (updatedRoom.serverTimestamp) {
+                clockOffsetRef.current = updatedRoom.serverTimestamp - Date.now();
+            }
             setRoom(updatedRoom);
+            // Sync mediaRevealed from room state (handles reconnect scenarios)
+            if (updatedRoom.mediaRevealed) setMediaRevealedLocal(true);
         });
 
         socket.on("ROUND_START", ({ round }: { round: Round }) => {
@@ -96,6 +106,14 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             setCurrentRound(round);
             setBuzzWinner(null);
             setLastAnswer(null);
+            // FIX: reset local media state on new round
+            setMediaRevealedLocal(false);
+        });
+
+        // FIX: Dedicated MEDIA_REVEALED event for immediate screen update
+        socket.on("MEDIA_REVEALED", () => {
+            console.log("[Screen] 🎬 MEDIA_REVEALED received");
+            setMediaRevealedLocal(true);
         });
 
         socket.on("BUZZ_OPEN", () => {
@@ -139,6 +157,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             socket.off("ANSWER_CORRECT");
             socket.off("ANSWER_WRONG");
             socket.off("ANSWER_REVEALED");
+            socket.off("MEDIA_REVEALED");
             socket.off("GAME_END");
         };
     }, [socket, roomId]);
@@ -210,22 +229,27 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             return () => clearTimeout(id);
         }
 
+        // FIX: store rafId for cleanup to prevent memory leak
+        let rafId = 0;
         const updateTimer = () => {
-            const now = Date.now();
-            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
+            // FIX: use clock offset to synchronize timer across devices
+            const serverNow = Date.now() + clockOffsetRef.current;
+            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - serverNow) / 1000));
             const totalDuration = room.timer!.duration * 1000;
-            const elapsed = totalDuration - (room.timer!.expiresAt - now);
+            const elapsed = totalDuration - (room.timer!.expiresAt - serverNow);
             const pct = Math.max(0, Math.min(100, (1 - elapsed / totalDuration) * 100));
 
             setTimeLeft(remaining);
             setProgress(pct);
 
             if (remaining > 0) {
-                requestAnimationFrame(updateTimer);
+                rafId = requestAnimationFrame(updateTimer);
             }
         };
 
-        requestAnimationFrame(updateTimer);
+        rafId = requestAnimationFrame(updateTimer);
+        // FIX: cancel animation frame on cleanup
+        return () => cancelAnimationFrame(rafId);
     }, [room?.timer]);
 
     if (!room) {
@@ -326,7 +350,9 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
 
     // Helper: Determine round type
     const roundType = currentRound?.type || "BUZZER";
-    const showMedia = Boolean(currentRound?.mediaUrl) && Boolean(room.mediaRevealed);
+    // FIX: use local mediaRevealedLocal (updated by dedicated MEDIA_REVEALED event) for immediate response
+    // falls back to room.mediaRevealed for consistency after reconnect
+    const showMedia = Boolean(currentRound?.mediaUrl) && (mediaRevealedLocal || Boolean(room.mediaRevealed));
     const MC_COLORS = ["#ef4444", "#3b82f6", "#eab308", "#22c55e"];
 
     // Main Game Screen
@@ -386,7 +412,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                                         {buzzWinner.team.name}
                                     </p>
                                 </>
-                            ) : (
+                            ) : lastAnswer ? (
                                 <>
                                     <p
                                         className="text-6xl mb-2"
@@ -405,7 +431,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                                                 : "Sbagliato!"}
                                     </p>
                                 </>
-                            )}
+                            ) : null}
                         </div>
                     )}
 

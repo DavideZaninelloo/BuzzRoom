@@ -38,6 +38,7 @@ export interface Room {
     timer?: { duration: number; expiresAt: number }; // Active timer state
     answersOpenAt?: number; // Epoch ms when MC/TF answers can be shown/accepted
     mediaRevealed?: boolean; // Whether round media is visible on the screen
+    serverTimestamp?: number; // Injected at emit time for client-side clock sync
 }
 
 export type RoomStatus =

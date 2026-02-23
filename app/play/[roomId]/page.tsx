@@ -22,6 +22,12 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const [isTeamLocked, setIsTeamLocked] = useState(false);
     const [hasAnswered, setHasAnswered] = useState(false);
     const [answersReady, setAnswersReady] = useState(false);
+    const [scoreFlash, setScoreFlash] = useState<{ points: number; positive: boolean } | null>(null);
+
+    // FIX: Ref for current myTeam in stable callbacks (avoids stale closure without re-creating callbacks)
+    const myTeamRef = useRef<Team | null>(null);
+    // FIX: Clock offset for timer sync (server clock - local clock)
+    const clockOffsetRef = useRef(0);
 
     // Join flow state (solo squadra)
     const [step, setStep] = useState<"team" | "playing">("team");
@@ -61,6 +67,9 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         return () => clearTimeout(id);
     }, [mounted, roomId]);
 
+    // FIX: keep myTeamRef in sync for stable callback access
+    useEffect(() => { myTeamRef.current = myTeam; }, [myTeam]);
+
     // Socket connection with useSocket hook
     const { socket, isConnected, usePolling, emit } = useSocket({
         roomId: mounted ? roomId : undefined,
@@ -70,6 +79,12 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                 teams: updatedRoom.teams.length,
                 buzzerOpen: updatedRoom.buzzerState?.isOpen,
             });
+
+            // FIX: calculate clock offset for timer synchronization
+            if (updatedRoom.serverTimestamp) {
+                clockOffsetRef.current = updatedRoom.serverTimestamp - Date.now();
+            }
+
             setRoom(updatedRoom);
             setError(null);
 
@@ -112,19 +127,36 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     break;
                 }
                 case "ROUND_START": {
-                    const payload = data as { round: Round };
+                    const payload = data as { round: Round; roundIndex?: number; answersOpenAt?: number };
                     const round = payload.round;
                     console.log(`[Player] 📝 Setting current round: "${round.question}"`);
                     setCurrentRound(round);
                     setBuzzWinner(null);
                     setIsTeamLocked(false);
                     setHasAnswered(false);
+                    // FIX: apply answersOpenAt immediately from ROUND_START payload
+                    // so players see the countdown without waiting for the next ROOM_STATE
+                    if (payload.answersOpenAt) {
+                        setRoom(prev => prev ? { ...prev, answersOpenAt: payload.answersOpenAt } : prev);
+                    }
                     break;
                 }
-                case "BUZZ_OPEN":
+                case "BUZZ_OPEN": {
                     console.log("[Player] 🔔 Buzzer opened!");
                     setBuzzWinner(null);
+                    // FIX: immediately apply lockedTeams from payload so player knows if they can buzz
+                    const buzzPayload = data as { lockedTeams?: string[] } | undefined;
+                    const lockedTeams = buzzPayload && Array.isArray((buzzPayload as { lockedTeams?: string[] }).lockedTeams)
+                        ? (buzzPayload as { lockedTeams: string[] }).lockedTeams
+                        : [];
+                    const currentTeam = myTeamRef.current;
+                    if (currentTeam) {
+                        setIsTeamLocked(lockedTeams.includes(currentTeam.id));
+                    } else {
+                        setIsTeamLocked(false);
+                    }
                     break;
+                }
                 case "BUZZ_WINNER":
                     console.log("[Player] 🏆 Winner team:", (data as { team: Team }).team.name);
                     setBuzzWinner(data as { team: Team });
@@ -133,9 +165,26 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                 case "ANSWER_WRONG":
                     setBuzzWinner(null);
                     break;
+                case "TEAM_LOCKED": {
+                    // FIX: immediate team lock — don't wait for ROOM_STATE
+                    const { teamId } = data as { teamId: string };
+                    if (myTeamRef.current?.id === teamId) {
+                        setIsTeamLocked(true);
+                        console.log("[Player] 🔒 My team was locked");
+                    }
+                    break;
+                }
+                case "SCORE_UPDATED": {
+                    // FIX: show score animation immediately when points change
+                    const { teamId, points } = data as { teamId: string; points: number; newScore: number };
+                    if (myTeamRef.current?.id === teamId && points !== 0) {
+                        setScoreFlash({ points: Math.abs(points), positive: points > 0 });
+                        setTimeout(() => setScoreFlash(null), 2000);
+                    }
+                    break;
+                }
                 case "TIMER_EXPIRED":
                     console.log("[Player] ⏰ Timer Expired");
-                    // Optional: Visual feedback or vibration
                     if (navigator.vibrate) navigator.vibrate(200);
                     break;
                 case "RECONNECT_FAILED":
@@ -217,10 +266,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
         let rafId = 0;
         const updateTimer = () => {
-            const now = Date.now();
-            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - now) / 1000));
+            // FIX: use clock offset to synchronize timer across devices with different clocks
+            // clockOffsetRef.current = serverClock - localClock
+            // serverExpiresAt is in server time → convert to local time: expiresAt - offset
+            const localNow = Date.now();
+            const serverNow = localNow + clockOffsetRef.current;
+            const remaining = Math.max(0, Math.ceil((room.timer!.expiresAt - serverNow) / 1000));
             const totalDuration = room.timer!.duration * 1000;
-            const elapsed = totalDuration - (room.timer!.expiresAt - now);
+            const elapsed = totalDuration - (room.timer!.expiresAt - serverNow);
             const pct = Math.max(0, Math.min(100, (1 - elapsed / totalDuration) * 100));
 
             setTimeLeft(remaining);
@@ -485,6 +538,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                 touchAction: "none"
             }}
         >
+            {/* FIX: Reconnecting banner — shown when socket drops so player knows the issue */}
+            {!isConnected && (
+                <div className="shrink-0 bg-yellow-500/20 border-b border-yellow-500/30 px-4 py-1.5 flex items-center justify-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-yellow-400 animate-pulse" />
+                    <span className="text-yellow-400 text-xs font-medium">Riconnessione in corso...</span>
+                </div>
+            )}
+
             {/* Header */}
             <header className="shrink-0 bg-surface/90 backdrop-blur-sm border-b border-white/5 px-4 py-2">
                 <div className="flex items-center justify-between">
@@ -493,11 +554,20 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                             {myTeam?.name ?? "Scegli una squadra"}
                         </h2>
                     </div>
-                    <div className="text-right shrink-0 ml-4">
+                    <div className="text-right shrink-0 ml-4 relative">
                         <span className="block text-2xl font-mono font-black leading-none">
                             {myTeam?.score ?? 0}
                         </span>
                         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Punti</span>
+                        {/* FIX: Score flash animation when points change */}
+                        {scoreFlash && (
+                            <span
+                                className="absolute -top-4 right-0 text-sm font-black animate-fade-in pointer-events-none"
+                                style={{ color: scoreFlash.positive ? "#22c55e" : "#ef4444" }}
+                            >
+                                {scoreFlash.positive ? "+" : "-"}{scoreFlash.points}
+                            </span>
+                        )}
                     </div>
                 </div>
             </header>
@@ -594,8 +664,11 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                                 <>
                                     <span className="text-4xl">🔒</span>
                                     <span>PRESO!</span>
-                                    {buzzWinner?.player.name && (
-                                        <span className="text-sm font-medium opacity-80 mt-1">{buzzWinner.player.name}</span>
+                                    {buzzWinner?.team.name && (
+                                        <span className="text-sm font-medium opacity-80 mt-1"
+                                            style={{ color: buzzWinner.team.color }}>
+                                            {buzzWinner.team.name}
+                                        </span>
                                     )}
                                 </>
                             ) : canBuzz ? (
