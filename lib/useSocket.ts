@@ -106,6 +106,7 @@ export function useSocket(options: UseSocketOptions = {}) {
             "TEAM_RECONNECTED",
             "TIMER_EXPIRED",
             "RECONNECT_FAILED",   // FIX: was missing from event forwarding list
+            "CLUE_REVEALED",      // CLUE_REVEAL: clue revealed by master
             "ERROR",
         ];
 

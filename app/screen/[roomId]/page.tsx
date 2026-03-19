@@ -30,6 +30,8 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     const clockOffsetRef = useRef(0);
     // FIX: Local mediaRevealed state updated by dedicated MEDIA_REVEALED event
     const [mediaRevealedLocal, setMediaRevealedLocal] = useState(false);
+    // CLUE_REVEAL: track which clues have been revealed
+    const [revealedClues, setRevealedClues] = useState<number[]>([]);
     // Timer Logic
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
     const [progress, setProgress] = useState(100);
@@ -99,6 +101,8 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             setRoom(updatedRoom);
             // Sync mediaRevealed from room state (handles reconnect scenarios)
             if (updatedRoom.mediaRevealed) setMediaRevealedLocal(true);
+            // Sync revealedClues for reconnect resilience
+            if (updatedRoom.revealedClues) setRevealedClues(updatedRoom.revealedClues);
         });
 
         socket.on("ROUND_START", ({ round }: { round: Round }) => {
@@ -108,6 +112,13 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             setLastAnswer(null);
             // FIX: reset local media state on new round
             setMediaRevealedLocal(false);
+            // CLUE_REVEAL: reset revealed clues on new round
+            setRevealedClues([]);
+        });
+
+        socket.on("CLUE_REVEALED", ({ clueIndex }: { clueIndex: number }) => {
+            console.log("[Screen] 💡 CLUE_REVEALED:", clueIndex);
+            setRevealedClues(prev => prev.includes(clueIndex) ? prev : [...prev, clueIndex]);
         });
 
         // FIX: Dedicated MEDIA_REVEALED event for immediate screen update
@@ -158,6 +169,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             socket.off("ANSWER_WRONG");
             socket.off("ANSWER_REVEALED");
             socket.off("MEDIA_REVEALED");
+            socket.off("CLUE_REVEALED");
             socket.off("GAME_END");
         };
     }, [socket, roomId]);
@@ -350,10 +362,48 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
 
     // Helper: Determine round type
     const roundType = currentRound?.type || "BUZZER";
+    const isImageSlide = roundType === "IMAGE_SLIDE";
+    const isClueReveal = roundType === "CLUE_REVEAL";
     // FIX: use local mediaRevealedLocal (updated by dedicated MEDIA_REVEALED event) for immediate response
     // falls back to room.mediaRevealed for consistency after reconnect
     const showMedia = Boolean(currentRound?.mediaUrl) && (mediaRevealedLocal || Boolean(room.mediaRevealed));
     const MC_COLORS = ["#ef4444", "#3b82f6", "#eab308", "#22c55e"];
+    // CLUE_REVEAL: compute current available points
+    const currentCluePoints = isClueReveal
+        ? Math.max(0, (currentRound?.points || 10) - revealedClues.length * (currentRound?.pointsDecrement ?? 0))
+        : null;
+
+    // IMAGE_SLIDE: fullscreen image with optional caption
+    if (isImageSlide && currentRound) {
+        return (
+            <div className="fixed inset-0 bg-black flex items-center justify-center overflow-hidden">
+                {currentRound.mediaUrl ? (
+                    <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={currentRound.mediaUrl}
+                            alt={currentRound.caption || "Slide"}
+                            className="max-w-full max-h-full object-contain"
+                        />
+                        {currentRound.caption && (
+                            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent px-12 py-8">
+                                <p className="text-white text-3xl font-bold text-center">{currentRound.caption}</p>
+                            </div>
+                        )}
+                    </>
+                ) : (
+                    <div className="text-center text-white/40">
+                        <p className="text-6xl mb-4">🖼️</p>
+                        <p className="text-2xl">Slide</p>
+                    </div>
+                )}
+                {/* Round counter overlay */}
+                <div className="absolute top-4 left-4 text-white/40 text-sm">
+                    Round {room.currentRoundIndex + 1} {game ? `/ ${game.rounds.length}` : ""}
+                </div>
+            </div>
+        );
+    }
 
     // Main Game Screen
     return (
@@ -370,12 +420,14 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                         ${roundType === "BUZZER" ? "bg-orange-500/20 text-orange-400 border border-orange-500/40" :
                             roundType === "MULTIPLE_CHOICE" ? "bg-blue-500/20 text-blue-400 border border-blue-500/40" :
                                 roundType === "TRUE_FALSE" ? "bg-cyan-500/20 text-cyan-400 border border-cyan-500/40" :
-                                    "bg-purple-500/20 text-purple-400 border border-purple-500/40"}
+                                    roundType === "CLUE_REVEAL" ? "bg-amber-500/20 text-amber-400 border border-amber-500/40" :
+                                        "bg-purple-500/20 text-purple-400 border border-purple-500/40"}
                     `}>
                         {roundType === "BUZZER" ? "🔔 Buzzer" :
                             roundType === "MULTIPLE_CHOICE" ? "📝 Risposta Multipla" :
                                 roundType === "TRUE_FALSE" ? "✓✗ Vero o Falso" :
-                                    "📋 Indovina la Lista"}
+                                    roundType === "CLUE_REVEAL" ? "💡 Indizi Progressivi" :
+                                        "📋 Indovina la Lista"}
                     </span>
                 </div>
 
@@ -438,17 +490,17 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                     {currentRound ? (
                         /* Question Display — changes by type */
                         <div className="animate-fade-in w-full max-w-4xl">
-                            {/* Media (if any) */}
-                            {showMedia && (
+                            {/* Media (if any) — hidden for CLUE_REVEAL */}
+                            {showMedia && !isClueReveal && (
                                 <div className="mb-8">
                                     <MediaPlayer round={currentRound} autoplay />
                                 </div>
                             )}
 
-                            {/* Question Text */}
-                            <p className="screen-question">{currentRound.question}</p>
+                            {/* Question Text — hidden for CLUE_REVEAL (it's the hidden answer) */}
+                            {!isClueReveal && <p className="screen-question">{currentRound.question}</p>}
 
-                            {/* BUZZER — Show buzzer status */}
+                            {/* BUZZER — Show buzzer status (not shown for CLUE_REVEAL which has its own) */}
                             {roundType === "BUZZER" && (
                                 <div className="mt-12">
                                     {room.status === "BUZZ_OPEN" ? (
@@ -492,6 +544,78 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                                     </div>
                                     <div className="rounded-xl p-8 text-3xl font-black text-center border-2 border-red-500/50 bg-red-500/15 text-red-400">
                                         ✗ FALSO
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* CLUE_REVEAL — Hidden answer + progressive clues */}
+                            {isClueReveal && (
+                                <div className="w-full max-w-3xl mx-auto">
+                                    {/* Hidden answer placeholder */}
+                                    <div className="mb-8 rounded-2xl border-2 border-amber-500/40 bg-amber-500/10 px-8 py-6 text-center">
+                                        <p className="text-amber-400/60 text-sm font-bold uppercase tracking-widest mb-2">Risposta</p>
+                                        <p className="text-5xl font-black text-amber-300/40 tracking-widest">????</p>
+                                    </div>
+
+                                    {/* Clues list */}
+                                    {currentRound.clues && currentRound.clues.length > 0 && (
+                                        <div className="grid gap-2 mb-6">
+                                            {currentRound.clues.map((clue, i) => {
+                                                const isRevealed = revealedClues.includes(i);
+                                                return (
+                                                    <div
+                                                        key={i}
+                                                        className={`
+                                                            rounded-lg px-5 py-3 flex items-center gap-4
+                                                            transition-all duration-500 ease-out
+                                                            ${isRevealed
+                                                                ? "bg-amber-500/20 border border-amber-500/40 animate-fade-in"
+                                                                : "bg-white/5 border border-white/10"}
+                                                        `}
+                                                    >
+                                                        <span className={`
+                                                            w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0
+                                                            ${isRevealed ? "bg-amber-500 text-black" : "bg-white/10 text-muted-foreground"}
+                                                        `}>
+                                                            {i + 1}
+                                                        </span>
+                                                        <span className={`
+                                                            text-xl font-bold flex-1 text-left
+                                                            ${isRevealed ? "text-amber-200" : "text-transparent select-none"}
+                                                        `}
+                                                            style={!isRevealed ? { textShadow: "0 0 12px rgba(255,200,0,0.2)" } : {}}
+                                                        >
+                                                            {isRevealed ? clue : "??"}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {/* Current points */}
+                                    {currentCluePoints !== null && (
+                                        <div className="text-center">
+                                            <span className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-amber-500/20 border border-amber-500/40">
+                                                <span className="text-amber-400 text-sm font-bold uppercase tracking-wide">Punti disponibili</span>
+                                                <span className="text-2xl font-black text-amber-300">{currentCluePoints}</span>
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {/* Buzzer status for CLUE_REVEAL */}
+                                    <div className="mt-6">
+                                        {room.status === "BUZZ_OPEN" ? (
+                                            <div className="inline-flex items-center gap-3 px-8 py-4 rounded-full bg-secondary/20 text-secondary animate-pulse">
+                                                <span className="w-4 h-4 bg-secondary rounded-full" />
+                                                <span className="text-2xl font-bold">BUZZER APERTO!</span>
+                                            </div>
+                                        ) : (
+                                            <div className="inline-flex items-center gap-3 px-8 py-4 rounded-full bg-muted/20 text-muted">
+                                                <span className="w-4 h-4 bg-muted rounded-full" />
+                                                <span className="text-2xl font-bold">Buzzer chiuso</span>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             )}

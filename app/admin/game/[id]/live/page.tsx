@@ -25,6 +25,7 @@ export default function LiveGameControl({
     const [qrCode, setQrCode] = useState<string>("");
     const [joinUrl, setJoinUrl] = useState<string>("");
     const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
+    const [revealedClues, setRevealedClues] = useState<number[]>([]);
 
     useEffect(() => {
         if (!roomId) {
@@ -82,10 +83,15 @@ export default function LiveGameControl({
             if (!updatedRoom.buzzerState?.winnerTeamId || ["ROUND_INTRO", "ROUND_END", "GAME_END"].includes(updatedRoom.status)) {
                 setBuzzWinner(null);
             }
+            // Sync revealedClues from room state (handles reconnect)
+            if (updatedRoom.revealedClues) {
+                setRevealedClues(updatedRoom.revealedClues);
+            }
         });
 
         socket.on("ROUND_START", () => {
             setBuzzWinner(null);
+            setRevealedClues([]);
         });
 
         socket.on("BUZZ_OPEN", () => { });
@@ -100,6 +106,10 @@ export default function LiveGameControl({
 
         socket.on("ANSWER_WRONG", () => { });
 
+        socket.on("CLUE_REVEALED", (data: { clueIndex: number }) => {
+            setRevealedClues(prev => prev.includes(data.clueIndex) ? prev : [...prev, data.clueIndex]);
+        });
+
         return () => {
             socket.off("ROOM_STATE");
             socket.off("ROUND_START");
@@ -107,6 +117,7 @@ export default function LiveGameControl({
             socket.off("BUZZ_WINNER");
             socket.off("ANSWER_CORRECT");
             socket.off("ANSWER_WRONG");
+            socket.off("CLUE_REVEALED");
         };
     }, [socket, roomId]);
 
@@ -144,6 +155,10 @@ export default function LiveGameControl({
         }
     };
 
+    const revealClue = (clueIndex: number) => {
+        if (socket && roomId) socket.emit("REVEAL_CLUE", { roomId, clueIndex });
+    };
+
     const openScreenView = () => {
         window.open(`/screen/${roomId}`, "_blank");
     };
@@ -163,6 +178,11 @@ export default function LiveGameControl({
     const roundType = currentRoundData?.type || "BUZZER";
     const hasMedia = Boolean(currentRoundData?.mediaUrl);
     const isMediaRevealed = room.mediaRevealed ?? false;
+    const isImageSlide = roundType === "IMAGE_SLIDE";
+    const isClueReveal = roundType === "CLUE_REVEAL";
+    const currentCluePoints = isClueReveal && currentRoundData
+        ? Math.max(0, currentRoundData.points - revealedClues.length * (currentRoundData.pointsDecrement ?? 0))
+        : null;
 
     return (
         <div className="min-h-screen p-6">
@@ -213,12 +233,16 @@ export default function LiveGameControl({
                                             ${roundType === "BUZZER" ? "bg-orange-500/20 text-orange-400" :
                                                 roundType === "MULTIPLE_CHOICE" ? "bg-blue-500/20 text-blue-400" :
                                                     roundType === "TRUE_FALSE" ? "bg-cyan-500/20 text-cyan-400" :
-                                                        "bg-purple-500/20 text-purple-400"}
+                                                        roundType === "IMAGE_SLIDE" ? "bg-pink-500/20 text-pink-400" :
+                                                            roundType === "CLUE_REVEAL" ? "bg-amber-500/20 text-amber-400" :
+                                                                "bg-purple-500/20 text-purple-400"}
                                         `}>
                                             {roundType === "BUZZER" ? "🔔 Buzzer" :
                                                 roundType === "MULTIPLE_CHOICE" ? "📝 Multipla" :
                                                     roundType === "TRUE_FALSE" ? "✓✗ V/F" :
-                                                        "📋 Lista"}
+                                                        roundType === "IMAGE_SLIDE" ? "🖼️ Slide" :
+                                                            roundType === "CLUE_REVEAL" ? "💡 Indizi" :
+                                                                "📋 Lista"}
                                         </span>
                                     )}
                                     <span className="px-3 py-1 rounded-full bg-primary/20 text-primary text-xs">
@@ -244,34 +268,65 @@ export default function LiveGameControl({
                                 </div>
                             ) : currentRoundData ? (
                                 <div>
-                                    <p className="text-lg mb-4">{currentRoundData.question}</p>
-                                    {hasMedia && (
-                                        <div className="mb-4 text-muted">
-                                            📎 Media: {currentRoundData.mediaType} · {isMediaRevealed ? "svelata" : "nascosta"}
+                                    {/* IMAGE_SLIDE: show caption + image thumbnail */}
+                                    {isImageSlide ? (
+                                        <div className="flex flex-col gap-3">
+                                            {currentRoundData.mediaUrl && (
+                                                // eslint-disable-next-line @next/next/no-img-element
+                                                <img src={currentRoundData.mediaUrl} alt="" className="w-full max-h-40 object-contain rounded-lg bg-black/20" />
+                                            )}
+                                            {currentRoundData.caption && (
+                                                <p className="text-muted-foreground italic">{currentRoundData.caption}</p>
+                                            )}
+                                            <p className="text-sm text-pink-400">Slide immagine mostrata a schermo intero.</p>
                                         </div>
-                                    )}
-                                    <div className="flex gap-2 text-sm text-muted">
-                                        <span>🎯 {currentRoundData.points} pt</span>
-                                        {currentRoundData.penalty > 0 && <span>⚠️ -{currentRoundData.penalty} pt</span>}
-                                    </div>
-
-                                    {/* Show correct answer to admin */}
-                                    {currentRoundData.correctAnswer && (
-                                        <div className="mt-3 p-3 rounded-lg bg-green-500/10 border border-green-500/30">
-                                            <p className="text-xs uppercase tracking-wide text-green-400 mb-1">Risposta corretta:</p>
-                                            <p className="text-green-300 font-bold">{currentRoundData.correctAnswer}</p>
+                                    ) : isClueReveal ? (
+                                        /* CLUE_REVEAL: show hidden answer prominently */
+                                        <div className="flex flex-col gap-3">
+                                            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                                                <p className="text-xs uppercase tracking-wide text-amber-400 mb-1">Risposta nascosta (solo tu la vedi):</p>
+                                                <p className="text-2xl font-black text-amber-300">{currentRoundData.question}</p>
+                                            </div>
+                                            <div className="flex gap-3 text-sm text-muted">
+                                                <span>🎯 {currentRoundData.points} pt base</span>
+                                                {(currentRoundData.pointsDecrement ?? 0) > 0 && (
+                                                    <span>📉 -{currentRoundData.pointsDecrement}/indizio</span>
+                                                )}
+                                                {currentRoundData.penalty > 0 && <span>⚠️ -{currentRoundData.penalty} pt</span>}
+                                            </div>
                                         </div>
-                                    )}
-
-                                    {/* MC Options for admin reference */}
-                                    {roundType === "MULTIPLE_CHOICE" && currentRoundData.options && (
-                                        <div className="mt-3 grid grid-cols-2 gap-2">
-                                            {currentRoundData.options.filter(o => o).map((opt, i) => (
-                                                <div key={i} className={`px-3 py-2 rounded text-sm ${opt === currentRoundData.correctAnswer ? "bg-green-500/20 text-green-400 border border-green-500/30 font-bold" : "bg-white/5 text-muted-foreground"}`}>
-                                                    {opt}
+                                    ) : (
+                                        <>
+                                            <p className="text-lg mb-4">{currentRoundData.question}</p>
+                                            {hasMedia && (
+                                                <div className="mb-4 text-muted">
+                                                    📎 Media: {currentRoundData.mediaType} · {isMediaRevealed ? "svelata" : "nascosta"}
                                                 </div>
-                                            ))}
-                                        </div>
+                                            )}
+                                            <div className="flex gap-2 text-sm text-muted">
+                                                <span>🎯 {currentRoundData.points} pt</span>
+                                                {currentRoundData.penalty > 0 && <span>⚠️ -{currentRoundData.penalty} pt</span>}
+                                            </div>
+
+                                            {/* Show correct answer to admin */}
+                                            {currentRoundData.correctAnswer && (
+                                                <div className="mt-3 p-3 rounded-lg bg-green-500/10 border border-green-500/30">
+                                                    <p className="text-xs uppercase tracking-wide text-green-400 mb-1">Risposta corretta:</p>
+                                                    <p className="text-green-300 font-bold">{currentRoundData.correctAnswer}</p>
+                                                </div>
+                                            )}
+
+                                            {/* MC Options for admin reference */}
+                                            {roundType === "MULTIPLE_CHOICE" && currentRoundData.options && (
+                                                <div className="mt-3 grid grid-cols-2 gap-2">
+                                                    {currentRoundData.options.filter(o => o).map((opt, i) => (
+                                                        <div key={i} className={`px-3 py-2 rounded text-sm ${opt === currentRoundData.correctAnswer ? "bg-green-500/20 text-green-400 border border-green-500/30 font-bold" : "bg-white/5 text-muted-foreground"}`}>
+                                                            {opt}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </>
                                     )}
                                 </div>
                             ) : null}
@@ -294,7 +349,7 @@ export default function LiveGameControl({
                             <div className="card">
                                 <h3 className="font-bold mb-4">Controlli</h3>
 
-                                {hasMedia && (
+                                {hasMedia && !isImageSlide && (
                                     <div className="mb-4">
                                         <button
                                             onClick={revealMedia}
@@ -303,6 +358,14 @@ export default function LiveGameControl({
                                         >
                                             {isMediaRevealed ? "✅ Media già mostrata" : "🎬 Mostra Media"}
                                         </button>
+                                    </div>
+                                )}
+
+                                {/* IMAGE_SLIDE: no controls, just info */}
+                                {isImageSlide && (
+                                    <div className="text-center py-6">
+                                        <p className="text-pink-400 font-medium mb-1">🖼️ Slide immagine in corso</p>
+                                        <p className="text-muted-foreground text-sm">Visibile a schermo intero sul proiettore.</p>
                                     </div>
                                 )}
 
@@ -405,6 +468,64 @@ export default function LiveGameControl({
                                         <p className="text-xs text-muted-foreground mt-3">
                                             {room.revealedAnswers?.length || 0} / {currentRoundData.listAnswers.length} svelate
                                         </p>
+                                    </div>
+                                )}
+
+                                {/* CLUE REVEAL CONTROLS */}
+                                {isClueReveal && currentRoundData?.clues && (
+                                    <div className="flex flex-col gap-3">
+                                        {/* Current points available */}
+                                        <div className="flex items-center justify-between p-3 rounded-lg bg-amber-500/10 border border-amber-500/30">
+                                            <span className="text-sm text-amber-400">Punti disponibili ora:</span>
+                                            <span className="text-xl font-black text-amber-300">{currentCluePoints} pt</span>
+                                        </div>
+
+                                        {/* Clue list */}
+                                        <div className="flex flex-col gap-2">
+                                            {currentRoundData.clues.map((clue, i) => {
+                                                const isRevealed = revealedClues.includes(i);
+                                                return (
+                                                    <div
+                                                        key={i}
+                                                        className={`flex items-center gap-3 p-3 rounded-lg transition-all
+                                                            ${isRevealed ? "bg-amber-500/10 border border-amber-500/30" : "bg-white/5 border border-white/10"}`}
+                                                    >
+                                                        <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0
+                                                            ${isRevealed ? "bg-amber-500 text-white" : "bg-white/10 text-muted-foreground"}`}>
+                                                            {i + 1}
+                                                        </span>
+                                                        <span className={`flex-1 text-sm ${isRevealed ? "text-amber-300" : "text-white"}`}>
+                                                            {clue}
+                                                        </span>
+                                                        {!isRevealed ? (
+                                                            <button
+                                                                onClick={() => revealClue(i)}
+                                                                className="btn btn-sm px-3 py-1.5 bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500 hover:text-white transition-all text-xs font-bold"
+                                                            >
+                                                                Rivela
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-amber-400 text-sm">✓</span>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {revealedClues.length} / {currentRoundData.clues.length} indizi rivelati
+                                        </p>
+
+                                        {/* Buzz winner controls for CLUE_REVEAL */}
+                                        {buzzWinner && (
+                                            <div className="mt-2 grid grid-cols-2 gap-3">
+                                                <button onClick={markCorrect} className="btn btn-secondary">
+                                                    ✅ Corretto (+{currentCluePoints} pt)
+                                                </button>
+                                                <button onClick={markWrong} className="btn btn-danger">
+                                                    ❌ Sbagliato
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 

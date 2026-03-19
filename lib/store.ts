@@ -53,6 +53,7 @@ export const store = {
             mediaRevealed: false,
             revealedAnswers: [],
             answeredTeams: [],
+            revealedClues: [],
             lastActivity: new Date().toISOString(),
         };
         rooms.set(roomId, room);
@@ -228,13 +229,36 @@ export const store = {
         console.log(`[Timer] Expired for room ${roomId}`);
         const room = rooms.get(roomId);
         if (room && room.status === "BUZZ_OPEN") {
+            const game = games.find(g => g.id === room.gameId);
+            const currentRound = game?.rounds[room.currentRoundIndex];
+
             // FIX: capture updated room from closeBuzzer before emitting
             const updatedRoom = store.closeBuzzer(roomId);
             const io = (globalThis as typeof globalThis & { io?: SocketServer }).io;
             if (io && updatedRoom) {
+                // Apply penalty on timeout if configured (BUZZER mode, nobody buzzed)
+                if (
+                    currentRound?.penaltyOnTimeout &&
+                    currentRound.penalty > 0 &&
+                    !room.buzzerState.winnerTeamId
+                ) {
+                    for (const team of updatedRoom.teams) {
+                        const updatedTeam = store.updateTeamScore(roomId, team.id, -currentRound.penalty);
+                        if (updatedTeam) {
+                            io.to(roomId).emit("SCORE_UPDATED", {
+                                teamId: team.id,
+                                points: -currentRound.penalty,
+                                newScore: updatedTeam.score,
+                            });
+                        }
+                    }
+                    console.log(`[Timer] Penalty applied on timeout in room ${roomId}: -${currentRound.penalty} to all teams`);
+                }
+
                 // FIX: emit ROOM_STATE FIRST (with updated closed buzzer state + serverTimestamp),
                 // then TIMER_EXPIRED so clients process the correct state before the expiry signal
-                io.to(roomId).emit("ROOM_STATE", { ...updatedRoom, serverTimestamp: Date.now() });
+                const finalRoom = store.getRoom(roomId) ?? updatedRoom;
+                io.to(roomId).emit("ROOM_STATE", { ...finalRoom, serverTimestamp: Date.now() });
                 io.to(roomId).emit("TIMER_EXPIRED");
             }
         }
@@ -324,6 +348,29 @@ export const store = {
         return undefined;
     },
 
+    // Reveal clue for CLUE_REVEAL rounds
+    revealClue(roomId: string, clueIndex: number): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room && !room.revealedClues.includes(clueIndex)) {
+            room.revealedClues.push(clueIndex);
+            room.lastActivity = new Date().toISOString();
+            rooms.set(roomId, room);
+            storage.saveRoom(room);
+            return room;
+        }
+        return room;
+    },
+
+    resetRevealedClues(roomId: string): Room | undefined {
+        const room = rooms.get(roomId);
+        if (room) {
+            room.revealedClues = [];
+            rooms.set(roomId, room);
+            return room;
+        }
+        return undefined;
+    },
+
     // Track answered teams for MC/TF
     addAnsweredTeam(roomId: string, teamId: string): Room | undefined {
         const room = rooms.get(roomId);
@@ -405,7 +452,12 @@ export const store = {
     async loadRoomsFromStorage(): Promise<void> {
         const loadedRooms = await storage.loadRooms();
         for (const room of loadedRooms) {
-            rooms.set(room.id, room);
+            // Retrocompatibility: ensure new fields exist on rooms saved before these features
+            const safeRoom: Room = {
+                ...room,
+                revealedClues: room.revealedClues ?? [],
+            };
+            rooms.set(safeRoom.id, safeRoom);
         }
         console.log(`[Store] Loaded ${loadedRooms.length} room(s) from storage`);
     },

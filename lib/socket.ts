@@ -10,6 +10,7 @@ import {
     AdminPayload,
     SubmitAnswerPayload,
     RevealAnswerPayload,
+    RevealCluePayload,
     Room,
     Team,
 } from "../types/game";
@@ -241,9 +242,10 @@ export function initSocket(io: Server): void {
 
             console.log(`[Socket] Starting round ${room.currentRoundIndex + 1}: "${round.question}"`);
 
-            // Reset buzzer state, revealed answers, and answered teams for new round
+            // Reset buzzer state, revealed answers, revealed clues, and answered teams for new round
             store.resetBuzzerState(roomId);
             store.resetRevealedAnswers(roomId);
+            store.resetRevealedClues(roomId);
             store.resetAnsweredTeams(roomId);
             const answersOpenAt = Date.now() + 1500;
             store.updateRoom(roomId, {
@@ -259,8 +261,18 @@ export function initSocket(io: Server): void {
                 answersOpenAt,
             });
 
-            const updatedRoom = store.getRoom(roomId);
-            if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
+            // CLUE_REVEAL: auto-open buzzer immediately (players can buzz as soon as clues are revealed)
+            if (round.type === "CLUE_REVEAL") {
+                const openedRoom = store.openBuzzer(roomId);
+                if (openedRoom) {
+                    io.to(roomId).emit("BUZZ_OPEN", { lockedTeams: openedRoom.buzzerState.lockedTeams });
+                    broadcastRoomState(io, roomId, openedRoom);
+                    console.log(`[Socket] CLUE_REVEAL: buzzer auto-opened in room ${roomId}`);
+                }
+            } else {
+                const updatedRoom = store.getRoom(roomId);
+                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
+            }
 
             console.log(`[Socket] Round ${room.currentRoundIndex + 1} started in room ${roomId}, sent to ${io.sockets.adapter.rooms.get(roomId)?.size || 0} clients`);
         });
@@ -268,6 +280,18 @@ export function initSocket(io: Server): void {
         // Admin opens buzzer
         socket.on("OPEN_BUZZER", (payload: AdminPayload) => {
             const { roomId } = payload;
+
+            // IMAGE_SLIDE rounds never use a buzzer
+            const openBuzzerRoom = store.getRoom(roomId);
+            if (openBuzzerRoom) {
+                const openBuzzerGame = store.getGame(openBuzzerRoom.gameId);
+                const openBuzzerRound = openBuzzerGame?.rounds[openBuzzerRoom.currentRoundIndex];
+                if (openBuzzerRound?.type === "IMAGE_SLIDE") {
+                    socket.emit("ERROR", { message: "IMAGE_SLIDE non usa il buzzer" });
+                    return;
+                }
+            }
+
             const updatedRoom = store.openBuzzer(roomId);
 
             if (updatedRoom) {
@@ -304,7 +328,17 @@ export function initSocket(io: Server): void {
             if (!game) return;
 
             const round = game.rounds[room.currentRoundIndex];
-            const points = round?.points || 10;
+
+            // CLUE_REVEAL: points decrease with each revealed clue
+            let points: number;
+            if (round?.type === "CLUE_REVEAL") {
+                const revealedCount = room.revealedClues?.length ?? 0;
+                const decrement = round.pointsDecrement ?? 0;
+                points = Math.max(0, (round.points || 10) - revealedCount * decrement);
+            } else {
+                points = round?.points || 10;
+            }
+
             const teamId = room.buzzerState.winnerTeamId;
 
             const teamBefore = store.getTeam(roomId, teamId);
@@ -426,6 +460,7 @@ export function initSocket(io: Server): void {
                 store.resetBuzzerState(roomId);
                 store.resetAnsweredTeams(roomId);
                 store.resetRevealedAnswers(roomId);
+                store.resetRevealedClues(roomId);
 
                 io.to(roomId).emit("ROUND_END", {});
                 if (nextRound) {
@@ -607,6 +642,44 @@ export function initSocket(io: Server): void {
             if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
             console.log(`[Socket] Answer #${answerIndex + 1} revealed! Team ${team?.name} +${round.points}`);
+        });
+
+        // Admin reveals a clue in CLUE_REVEAL mode
+        socket.on("REVEAL_CLUE", (payload: RevealCluePayload) => {
+            const { roomId, clueIndex } = payload;
+            const room = store.getRoom(roomId);
+
+            if (!room) {
+                socket.emit("ERROR", { message: "Room not found" });
+                return;
+            }
+
+            const game = store.getGame(room.gameId);
+            if (!game) return;
+
+            const round = game.rounds[room.currentRoundIndex];
+            if (!round || round.type !== "CLUE_REVEAL") {
+                socket.emit("ERROR", { message: "Round non supporta gli indizi" });
+                return;
+            }
+
+            if (!round.clues || clueIndex >= round.clues.length || clueIndex < 0) {
+                socket.emit("ERROR", { message: "Indizio non valido" });
+                return;
+            }
+
+            // Prevent double reveal
+            if (room.revealedClues.includes(clueIndex)) {
+                console.log(`[Socket] Clue ${clueIndex} already revealed in room ${roomId}, ignoring`);
+                return;
+            }
+
+            const updatedRoom = store.revealClue(roomId, clueIndex);
+            if (updatedRoom) {
+                io.to(roomId).emit("CLUE_REVEALED", { clueIndex });
+                broadcastRoomState(io, roomId, updatedRoom);
+                console.log(`[Socket] Clue #${clueIndex + 1} revealed in room ${roomId}`);
+            }
         });
 
         // Admin reveals media on screen

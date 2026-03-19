@@ -21,9 +21,15 @@ export interface Round {
     correctAnswer?: string;
     listAnswers?: string[];
     timeLimit?: number; // Timer duration in seconds for the round
+    penaltyOnTimeout?: boolean; // Deduct penalty from all teams when timer expires (BUZZER only)
+    // IMAGE_SLIDE fields
+    caption?: string; // Optional caption overlay for IMAGE_SLIDE rounds
+    // CLUE_REVEAL fields
+    clues?: string[]; // Array of clues revealed one at a time
+    pointsDecrement?: number; // Points lost per clue revealed (default 0)
 }
 
-export type RoundType = "BUZZER" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "LIST_GUESSING";
+export type RoundType = "BUZZER" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "LIST_GUESSING" | "IMAGE_SLIDE" | "CLUE_REVEAL";
 
 export interface Room {
     id: string;
@@ -39,6 +45,7 @@ export interface Room {
     answersOpenAt?: number; // Epoch ms when MC/TF answers can be shown/accepted
     mediaRevealed?: boolean; // Whether round media is visible on the screen
     serverTimestamp?: number; // Injected at emit time for client-side clock sync
+    revealedClues: number[]; // Indices of revealed clues for CLUE_REVEAL rounds
 }
 
 export type RoomStatus =
@@ -105,4 +112,9 @@ export interface RevealAnswerPayload {
     roomId: string;
     answerIndex: number;
     teamId: string; // The team that guessed it
+}
+
+export interface RevealCluePayload {
+    roomId: string;
+    clueIndex: number;
 }

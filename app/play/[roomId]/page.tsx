@@ -522,6 +522,8 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const isLobby = !room || room.status === "LOBBY";
     const isGameEnd = room?.status === "GAME_END";
     const roundType = currentRound?.type || "BUZZER";
+    const isImageSlide = roundType === "IMAGE_SLIDE";
+    const isClueReveal = roundType === "CLUE_REVEAL";
 
     const handleSubmitAnswer = async (answer: string) => {
         if (!myTeam || hasAnswered || !canSend || !answersReady) return;
@@ -598,22 +600,40 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                         {/* Round Type Badge */}
                         <div className={`
                             inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide mb-2
-                            ${roundType === "BUZZER" ? (canBuzz ? "bg-green-500/20 text-green-400 border border-green-500/40" :
-                                isTeamLocked ? "bg-red-500/20 text-red-400 border border-red-500/40" :
-                                    "bg-white/5 text-muted-foreground border border-white/10") :
-                                roundType === "LIST_GUESSING" ? "bg-purple-500/20 text-purple-400 border border-purple-500/40" :
-                                    "bg-blue-500/20 text-blue-400 border border-blue-500/40"}
+                            ${isImageSlide ? "bg-pink-500/20 text-pink-400 border border-pink-500/40" :
+                                isClueReveal ? (canBuzz ? "bg-amber-500/20 text-amber-400 border border-amber-500/40" :
+                                    isTeamLocked ? "bg-red-500/20 text-red-400 border border-red-500/40" :
+                                        "bg-amber-500/10 text-amber-400/60 border border-amber-500/20") :
+                                    roundType === "BUZZER" ? (canBuzz ? "bg-green-500/20 text-green-400 border border-green-500/40" :
+                                        isTeamLocked ? "bg-red-500/20 text-red-400 border border-red-500/40" :
+                                            "bg-white/5 text-muted-foreground border border-white/10") :
+                                        roundType === "LIST_GUESSING" ? "bg-purple-500/20 text-purple-400 border border-purple-500/40" :
+                                            "bg-blue-500/20 text-blue-400 border border-blue-500/40"}
                         `}>
-                            {roundType === "BUZZER" ? (canBuzz ? "BUZZER APERTO!" : isTeamLocked ? "BLOCCATO" : "ATTENDI") :
-                                roundType === "MULTIPLE_CHOICE" ? "RISPOSTA MULTIPLA" :
-                                    roundType === "TRUE_FALSE" ? "VERO O FALSO" :
-                                        "INDOVINA LA LISTA"}
+                            {isImageSlide ? "SLIDE" :
+                                isClueReveal ? (canBuzz ? "BUZZER APERTO!" : isTeamLocked ? "BLOCCATO" : "INDIZI IN CORSO") :
+                                    roundType === "BUZZER" ? (canBuzz ? "BUZZER APERTO!" : isTeamLocked ? "BLOCCATO" : "ATTENDI") :
+                                        roundType === "MULTIPLE_CHOICE" ? "RISPOSTA MULTIPLA" :
+                                            roundType === "TRUE_FALSE" ? "VERO O FALSO" :
+                                                "INDOVINA LA LISTA"}
                         </div>
 
-                        {/* Question (ALWAYS shown for all types) */}
-                        {currentRound && (
+                        {/* Question — hidden for CLUE_REVEAL (it's the hidden answer!) and IMAGE_SLIDE */}
+                        {currentRound && !isClueReveal && !isImageSlide && (
                             <p className="text-base font-medium leading-snug mt-2 line-clamp-4">
                                 {currentRound.question}
+                            </p>
+                        )}
+                        {/* CLUE_REVEAL: show instruction instead of question */}
+                        {currentRound && isClueReveal && (
+                            <p className="text-sm text-amber-400/80 mt-2">
+                                Indovina la risposta! Guarda lo schermo per gli indizi.
+                            </p>
+                        )}
+                        {/* IMAGE_SLIDE: show instruction */}
+                        {currentRound && isImageSlide && (
+                            <p className="text-sm text-pink-400/80 mt-2">
+                                Guarda lo schermo!
                             </p>
                         )}
                     </div>
@@ -801,6 +821,61 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                                 {currentRound?.listAnswers?.length || "?"} risposte da indovinare
                             </div>
                         </div>
+                    )}
+
+                    {/* IMAGE_SLIDE — Just watch the screen */}
+                    {!isLobby && !isGameEnd && isImageSlide && (
+                        <div className="w-full flex flex-col items-center justify-center text-center px-4">
+                            <span className="text-6xl mb-4">📺</span>
+                            <p className="text-lg text-muted-foreground">
+                                Guarda lo schermo!
+                            </p>
+                            <p className="text-sm text-pink-400/60 mt-2">
+                                Il Master avanzerà al prossimo round.
+                            </p>
+                        </div>
+                    )}
+
+                    {/* CLUE_REVEAL — Buzz to answer */}
+                    {!isLobby && !isGameEnd && isClueReveal && (
+                        <button
+                            className={`
+                                w-full h-full max-h-[300px] rounded-3xl font-black text-2xl uppercase tracking-wider
+                                flex flex-col items-center justify-center gap-2
+                                transition-all duration-150 active:scale-95
+                                ${hasBuzzWinner
+                                    ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/30"
+                                    : canBuzz
+                                        ? "bg-gradient-to-b from-amber-500 to-amber-700 text-white shadow-[0_8px_0_#92400e] active:shadow-none active:translate-y-2"
+                                        : "bg-surface border border-white/10 text-muted-foreground cursor-not-allowed"
+                                }
+                            `}
+                            onClick={canBuzz ? handleBuzz : undefined}
+                            disabled={!canBuzz || isGameEnd}
+                        >
+                            {hasBuzzWinner ? (
+                                <>
+                                    <span className="text-4xl">🔒</span>
+                                    <span>PRESO!</span>
+                                    {buzzWinner?.team.name && (
+                                        <span className="text-sm font-medium opacity-80 mt-1"
+                                            style={{ color: buzzWinner.team.color }}>
+                                            {buzzWinner.team.name}
+                                        </span>
+                                    )}
+                                </>
+                            ) : canBuzz ? (
+                                <>
+                                    <span className="text-5xl">💡</span>
+                                    <span>SO LA RISPOSTA!</span>
+                                </>
+                            ) : (
+                                <>
+                                    <span className="text-3xl opacity-50">👁️</span>
+                                    <span className="text-lg">Guarda gli indizi...</span>
+                                </>
+                            )}
+                        </button>
                     )}
                 </div>
             </main>

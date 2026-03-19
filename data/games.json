@@ -255,5 +255,82 @@
       ]
     }
   ],
-  "rooms": []
+  "rooms": [
+    {
+      "id": "6DEE5F",
+      "gameId": "f9ef03b7-f223-4d7b-87c4-60ecd5b9e134",
+      "status": "ROUND_INTRO",
+      "currentRoundIndex": 1,
+      "teams": [
+        {
+          "id": "393e0992-3f55-4a61-8e1a-39f6cab42fd7",
+          "name": "rosso",
+          "color": "#ef4444",
+          "score": 10,
+          "socketId": "_6A7IQG08bP_OPeZAAAH",
+          "isConnected": false
+        }
+      ],
+      "buzzerState": {
+        "isOpen": false,
+        "lockedTeams": []
+      },
+      "mediaRevealed": false,
+      "revealedAnswers": [],
+      "answeredTeams": [],
+      "lastActivity": "2026-02-23T08:47:28.096Z"
+    },
+    {
+      "id": "114C88",
+      "gameId": "f9ef03b7-f223-4d7b-87c4-60ecd5b9e134",
+      "status": "ROUND_INTRO",
+      "currentRoundIndex": 0,
+      "teams": [
+        {
+          "id": "8bbf29d3-d92c-4b0c-bddd-75d0f127ea4a",
+          "name": "rossi",
+          "color": "#ef4444",
+          "score": 0,
+          "socketId": "Zf4mGZEc751m7XtvAAAF",
+          "isConnected": false
+        }
+      ],
+      "buzzerState": {
+        "isOpen": false,
+        "lockedTeams": []
+      },
+      "mediaRevealed": false,
+      "revealedAnswers": [],
+      "answeredTeams": [],
+      "lastActivity": "2026-02-23T10:48:52.478Z",
+      "answersOpenAt": 1771843733978
+    },
+    {
+      "id": "9AC3FA",
+      "gameId": "f9ef03b7-f223-4d7b-87c4-60ecd5b9e134",
+      "status": "GAME_END",
+      "currentRoundIndex": 9,
+      "teams": [
+        {
+          "id": "02f1c70e-6c30-46b1-89dc-ce3bffac41a2",
+          "name": "rossi",
+          "color": "#ef4444",
+          "score": 90,
+          "socketId": "FJr491FbqtDjGXnHAAAJ",
+          "isConnected": false
+        }
+      ],
+      "buzzerState": {
+        "isOpen": false,
+        "lockedTeams": [
+          "02f1c70e-6c30-46b1-89dc-ce3bffac41a2"
+        ]
+      },
+      "mediaRevealed": false,
+      "revealedAnswers": [],
+      "answeredTeams": [],
+      "lastActivity": "2026-02-23T11:22:40.869Z",
+      "answersOpenAt": 1771845750481
+    }
+  ]
 }

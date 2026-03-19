@@ -59,6 +59,8 @@ export default function GameEditor({ params }: { params: Promise<{ id: string }>
             options: ["", "", "", ""],
             correctAnswer: "",
             listAnswers: [],
+            clues: [],
+            pointsDecrement: 0,
         };
         setEditingRound(newRound);
         setShowRoundModal(true);
@@ -171,18 +173,26 @@ export default function GameEditor({ params }: { params: Promise<{ id: string }>
                                     <div className="text-muted font-mono">#{index + 1}</div>
                                     <div className="flex-1">
                                         <p className="font-semibold">
-                                            {round.question || "(Domanda vuota)"}
+                                            {round.type === "IMAGE_SLIDE"
+                                                ? (round.caption || "Slide Immagine")
+                                                : round.type === "CLUE_REVEAL"
+                                                    ? `Risposta: ${round.question || "(Vuota)"}`
+                                                    : (round.question || "(Domanda vuota)")}
                                         </p>
                                         <div className="flex gap-4 text-sm text-muted mt-1 flex-wrap">
                                             <span className="bg-primary/20 text-primary px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wider">
-                                                {round.type.replace("_", " ")}
+                                                {round.type.replace(/_/g, " ")}
                                             </span>
-                                            <span>🎯 {round.points} pt</span>
+                                            {round.type !== "IMAGE_SLIDE" && <span>🎯 {round.points} pt</span>}
+                                            {round.type === "CLUE_REVEAL" && round.clues && round.clues.length > 0 && (
+                                                <span>💡 {round.clues.length} indizi</span>
+                                            )}
                                             {round.penalty > 0 && <span>⚠️ -{round.penalty} pt</span>}
+                                            {round.penaltyOnTimeout && <span>⏱️⚠️</span>}
                                             {round.mediaUrl && (
                                                 <span>📎 {round.mediaType}</span>
                                             )}
-                                            {round.allowRetry && <span>🔄 Retry</span>}
+                                            {round.allowRetry && round.type !== "IMAGE_SLIDE" && <span>🔄 Retry</span>}
                                         </div>
                                     </div>
                                     <div className="flex gap-2">
@@ -289,6 +299,26 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
         setFormData({ ...formData, listAnswers: newAnswers });
     };
 
+    // Helpers for CLUE_REVEAL clues
+    const addClue = () => {
+        setFormData({ ...formData, clues: [...(formData.clues || []), ""] });
+    };
+
+    const updateClue = (index: number, value: string) => {
+        const newClues = [...(formData.clues || [])];
+        newClues[index] = value;
+        setFormData({ ...formData, clues: newClues });
+    };
+
+    const removeClue = (index: number) => {
+        const newClues = [...(formData.clues || [])];
+        newClues.splice(index, 1);
+        setFormData({ ...formData, clues: newClues });
+    };
+
+    const isImageSlide = formData.type === "IMAGE_SLIDE";
+    const isClueReveal = formData.type === "CLUE_REVEAL";
+
     return (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-hidden">
             <div className="flex gap-6 max-h-[90vh] w-full max-w-6xl">
@@ -310,28 +340,60 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
                                 <option value="MULTIPLE_CHOICE">Risposta Multipla</option>
                                 <option value="TRUE_FALSE">Vero o Falso</option>
                                 <option value="LIST_GUESSING">List Guessing (Indovina la lista)</option>
+                                <option value="IMAGE_SLIDE">Slide Immagine (Intermezzo)</option>
+                                <option value="CLUE_REVEAL">Indizi Progressivi (Clue Reveal)</option>
                             </select>
+                            {isImageSlide && (
+                                <p className="text-xs text-muted-foreground mt-1">
+                                    La diapositiva sarà mostrata a schermo intero. Il Master clicca &quot;Prossimo Round&quot; per continuare.
+                                </p>
+                            )}
+                            {isClueReveal && (
+                                <p className="text-xs text-muted-foreground mt-1">
+                                    Inserisci la risposta nascosta e una lista di indizi. Il Master li rivela uno alla volta mentre i giocatori buzzano.
+                                </p>
+                            )}
                         </div>
 
-                        {/* Question */}
-                        <div>
-                            <label className="label">Domanda</label>
-                            <textarea
-                                className="input bg-black/20"
-                                rows={2}
-                                placeholder="Inserisci la domanda..."
-                                value={formData.question}
-                                onChange={(e) => setFormData({ ...formData, question: e.target.value })}
-                            />
-                        </div>
+                        {/* Question — hidden for IMAGE_SLIDE, relabeled for CLUE_REVEAL */}
+                        {!isImageSlide && (
+                            <div>
+                                <label className="label">
+                                    {isClueReveal ? "Risposta nascosta (visibile solo al Master)" : "Domanda"}
+                                </label>
+                                <textarea
+                                    className="input bg-black/20"
+                                    rows={2}
+                                    placeholder={isClueReveal ? "Es: Il Padrino" : "Inserisci la domanda..."}
+                                    value={formData.question}
+                                    onChange={(e) => setFormData({ ...formData, question: e.target.value })}
+                                />
+                            </div>
+                        )}
 
-                        {/* Media Upload (All types) */}
+                        {/* IMAGE_SLIDE: caption field */}
+                        {isImageSlide && (
+                            <div>
+                                <label className="label">Didascalia (opzionale)</label>
+                                <input
+                                    type="text"
+                                    className="input bg-black/20"
+                                    placeholder="Testo mostrato in sovrimpressione..."
+                                    value={formData.caption ?? ""}
+                                    onChange={(e) => setFormData({ ...formData, caption: e.target.value || undefined })}
+                                />
+                            </div>
+                        )}
+
+                        {/* Media Upload */}
                         <div>
-                            <label className="label">Media (opzionale)</label>
+                            <label className="label">
+                                {isImageSlide ? "Immagine (obbligatoria)" : "Media (opzionale)"}
+                            </label>
                             <div className="flex items-center gap-4">
                                 <input
                                     type="file"
-                                    accept="audio/*,video/*,image/*"
+                                    accept={isImageSlide ? "image/*" : "audio/*,video/*,image/*"}
                                     onChange={handleFileChange}
                                     className="input flex-1 bg-black/20"
                                     disabled={uploading}
@@ -340,6 +402,10 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
                             </div>
                             {formData.mediaUrl && (
                                 <div className="mt-2 flex items-center gap-2">
+                                    {isImageSlide && formData.mediaUrl && (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img src={formData.mediaUrl} alt="Preview" className="h-16 rounded object-cover" />
+                                    )}
                                     <span className="text-secondary">✓ Media caricato ({formData.mediaType})</span>
                                     <button
                                         onClick={() => setFormData({ ...formData, mediaUrl: undefined, mediaType: undefined })}
@@ -441,53 +507,118 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
                             </div>
                         )}
 
-                        {/* COMMON SETTINGS */}
-                        <div className="grid grid-cols-3 gap-4">
-                            <div>
-                                <label className="label">Punti</label>
-                                <input
-                                    type="number"
-                                    className="input bg-black/20"
-                                    min={0}
-                                    value={formData.points}
-                                    onChange={(e) => setFormData({ ...formData, points: parseInt(e.target.value) || 0 })}
-                                />
+                        {/* CLUE REVEAL */}
+                        {isClueReveal && (
+                            <div className="space-y-3 p-4 bg-amber-500/5 rounded-xl border border-amber-500/20">
+                                <div className="flex justify-between items-center">
+                                    <label className="label">Indizi (rivelati uno alla volta)</label>
+                                    <button type="button" onClick={addClue} className="btn btn-sm btn-outline">+ Aggiungi Indizio</button>
+                                </div>
+                                {(formData.clues || []).map((clue, i) => (
+                                    <div key={i} className="flex gap-2">
+                                        <span className="w-8 flex items-center justify-center text-muted font-mono">{i + 1}.</span>
+                                        <input
+                                            type="text"
+                                            className="input flex-1 bg-black/20"
+                                            placeholder={`Indizio ${i + 1}`}
+                                            value={clue}
+                                            onChange={(e) => updateClue(i, e.target.value)}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => removeClue(i)}
+                                            className="btn btn-sm btn-danger px-2"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                ))}
+                                {(!formData.clues || formData.clues.length === 0) && (
+                                    <p className="text-sm text-muted-foreground italic">Nessun indizio aggiunto.</p>
+                                )}
+                                <div className="pt-2 border-t border-white/10">
+                                    <label className="label">Decremento punti per indizio</label>
+                                    <input
+                                        type="number"
+                                        className="input bg-black/20 w-32"
+                                        min={0}
+                                        value={formData.pointsDecrement ?? 0}
+                                        onChange={(e) => setFormData({ ...formData, pointsDecrement: parseInt(e.target.value) || 0 })}
+                                    />
+                                    <p className="text-xs text-muted-foreground mt-1">
+                                        Ogni indizio rivelato riduce i punti assegnabili di questo valore (0 = nessun decremento).
+                                    </p>
+                                </div>
                             </div>
-                            <div>
-                                <label className="label">Penalità</label>
-                                <input
-                                    type="number"
-                                    className="input bg-black/20"
-                                    min={0}
-                                    value={formData.penalty}
-                                    onChange={(e) => setFormData({ ...formData, penalty: parseInt(e.target.value) || 0 })}
-                                />
-                            </div>
-                            <div>
-                                <label className="label">Timer (sec)</label>
-                                <input
-                                    type="number"
-                                    className="input bg-black/20"
-                                    min={0}
-                                    placeholder="∞"
-                                    value={formData.timeLimit || ""}
-                                    onChange={(e) => setFormData({ ...formData, timeLimit: parseInt(e.target.value) || undefined })}
-                                />
-                            </div>
-                        </div>
+                        )}
 
-                        <div className="flex items-center gap-3">
-                            <input
-                                type="checkbox"
-                                id="allowRetry"
-                                checked={formData.allowRetry}
-                                onChange={(e) => setFormData({ ...formData, allowRetry: e.target.checked })}
-                                className="w-5 h-5 bg-black/20"
-                            />
-                            <label htmlFor="allowRetry" className="cursor-pointer">
-                                {formData.type === "BUZZER" ? "Consenti risposta ad altri team dopo errore" : "Consenti tentativi multipli"}
-                            </label>
-                        </div>
+                        {/* COMMON SETTINGS — hidden for IMAGE_SLIDE */}
+                        {!isImageSlide && (
+                            <div className="grid grid-cols-3 gap-4">
+                                <div>
+                                    <label className="label">Punti</label>
+                                    <input
+                                        type="number"
+                                        className="input bg-black/20"
+                                        min={0}
+                                        value={formData.points}
+                                        onChange={(e) => setFormData({ ...formData, points: parseInt(e.target.value) || 0 })}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="label">Penalità</label>
+                                    <input
+                                        type="number"
+                                        className="input bg-black/20"
+                                        min={0}
+                                        value={formData.penalty}
+                                        onChange={(e) => setFormData({ ...formData, penalty: parseInt(e.target.value) || 0 })}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="label">Timer (sec)</label>
+                                    <input
+                                        type="number"
+                                        className="input bg-black/20"
+                                        min={0}
+                                        placeholder="∞"
+                                        value={formData.timeLimit || ""}
+                                        onChange={(e) => setFormData({ ...formData, timeLimit: parseInt(e.target.value) || undefined })}
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Penalty on timeout — only when timer + penalty are set on BUZZER/CLUE_REVEAL */}
+                        {!isImageSlide && (formData.penalty ?? 0) > 0 && (formData.timeLimit ?? 0) > 0 && (
+                            <div className="flex items-center gap-3 p-3 bg-red-500/5 rounded-lg border border-red-500/20">
+                                <input
+                                    type="checkbox"
+                                    id="penaltyOnTimeout"
+                                    checked={formData.penaltyOnTimeout ?? false}
+                                    onChange={(e) => setFormData({ ...formData, penaltyOnTimeout: e.target.checked })}
+                                    className="w-5 h-5 bg-black/20"
+                                />
+                                <label htmlFor="penaltyOnTimeout" className="cursor-pointer text-sm">
+                                    Applica penalità (-{formData.penalty} pt) a tutti i team se il tempo scade senza risposta
+                                </label>
+                            </div>
+                        )}
+
+                        {!isImageSlide && (
+                            <div className="flex items-center gap-3">
+                                <input
+                                    type="checkbox"
+                                    id="allowRetry"
+                                    checked={formData.allowRetry}
+                                    onChange={(e) => setFormData({ ...formData, allowRetry: e.target.checked })}
+                                    className="w-5 h-5 bg-black/20"
+                                />
+                                <label htmlFor="allowRetry" className="cursor-pointer">
+                                    {formData.type === "BUZZER" || isClueReveal ? "Consenti risposta ad altri team dopo errore" : "Consenti tentativi multipli"}
+                                </label>
+                            </div>
+                        )}
                     </div>
 
                     {/* Actions */}
@@ -497,9 +628,17 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
                         </button>
                         <button
                             onClick={() => {
-                                // Validation
+                                // Validation — IMAGE_SLIDE only needs mediaUrl
+                                if (isImageSlide) {
+                                    if (!formData.mediaUrl) {
+                                        alert("Carica un'immagine per la slide");
+                                        return;
+                                    }
+                                    onSave({ ...formData, points: 0, penalty: 0, allowRetry: false });
+                                    return;
+                                }
                                 if (!formData.question.trim()) {
-                                    alert("Inserisci una domanda");
+                                    alert(isClueReveal ? "Inserisci la risposta nascosta" : "Inserisci una domanda");
                                     return;
                                 }
                                 if (formData.type === "MULTIPLE_CHOICE") {
@@ -523,6 +662,13 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
                                     const validAnswers = formData.listAnswers?.filter((a) => a.trim()) || [];
                                     if (validAnswers.length === 0) {
                                         alert("Inserisci almeno una risposta nella lista");
+                                        return;
+                                    }
+                                }
+                                if (isClueReveal) {
+                                    const validClues = formData.clues?.filter((c) => c.trim()) || [];
+                                    if (validClues.length === 0) {
+                                        alert("Inserisci almeno un indizio");
                                         return;
                                     }
                                 }
@@ -554,55 +700,95 @@ function RoundEditModal({ round, onSave, onCancel, onUpload }: RoundEditModalPro
 
                             {/* Content */}
                             <div className="flex-1 flex flex-col items-center justify-center p-4 text-center">
-                                {formData.mediaUrl && (
-                                    <div className="mb-2 w-full h-24 bg-black/40 rounded flex items-center justify-center text-xs text-muted-foreground">
-                                        [Media: {formData.mediaType}]
-                                    </div>
-                                )}
-
-                                <p className="text-sm font-bold text-white mb-4 line-clamp-3">
-                                    {formData.question || "Inserisci la domanda..."}
-                                </p>
-
-                                {/* Preview: Multiple Choice */}
-                                {formData.type === "MULTIPLE_CHOICE" && (
-                                    <div className="grid grid-cols-2 gap-1 w-full">
-                                        {(formData.options || ["A", "B", "C", "D"]).map((opt, i) => (
-                                            <div
-                                                key={i}
-                                                className={`p-1 text-[8px] rounded border text-center truncate ${opt === formData.correctAnswer ? 'border-green-500 bg-green-500/10' : 'border-gray-700 bg-gray-800'}`}
-                                            >
-                                                {opt || `Opzione ${i + 1}`}
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-
-                                {/* Preview: True/False */}
-                                {formData.type === "TRUE_FALSE" && (
-                                    <div className="flex gap-2 w-full justify-center">
-                                        <div className={`flex-1 p-2 rounded border text-center text-[10px] font-bold ${formData.correctAnswer === "Vero" ? 'border-green-500 bg-green-500/20 text-green-400' : 'border-gray-700 bg-gray-800 text-gray-500'}`}>
-                                            VERO
+                                {/* Preview: IMAGE_SLIDE */}
+                                {isImageSlide ? (
+                                    formData.mediaUrl ? (
+                                        <div className="relative w-full h-full">
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img src={formData.mediaUrl} alt="" className="w-full h-full object-cover rounded" />
+                                            {formData.caption && (
+                                                <div className="absolute bottom-0 left-0 right-0 p-1 bg-black/70">
+                                                    <p className="text-[8px] text-white">{formData.caption}</p>
+                                                </div>
+                                            )}
                                         </div>
-                                        <div className={`flex-1 p-2 rounded border text-center text-[10px] font-bold ${formData.correctAnswer === "Falso" ? 'border-red-500 bg-red-500/20 text-red-400' : 'border-gray-700 bg-gray-800 text-gray-500'}`}>
-                                            FALSO
+                                    ) : (
+                                        <div className="w-full h-full flex flex-col items-center justify-center text-gray-500">
+                                            <div className="text-3xl mb-1">🖼️</div>
+                                            <p className="text-[8px]">Carica un&apos;immagine</p>
+                                            {formData.caption && <p className="text-[8px] mt-1 italic">{formData.caption}</p>}
                                         </div>
-                                    </div>
-                                )}
-
-                                {/* Preview: List */}
-                                {formData.type === "LIST_GUESSING" && (
-                                    <div className="w-full flex flex-col gap-1">
-                                        {(formData.listAnswers || ["Risposta 1"]).slice(0, 5).map((ans, i) => (
-                                            <div key={i} className="w-full p-1 bg-gray-800 rounded border border-gray-700 flex text-[8px]">
-                                                <span className="w-4 text-center bg-gray-700 mr-2">{i + 1}</span>
-                                                <span className="text-gray-300">{ans || "..."}</span>
+                                    )
+                                ) : (
+                                    <>
+                                        {formData.mediaUrl && !isImageSlide && (
+                                            <div className="mb-2 w-full h-24 bg-black/40 rounded flex items-center justify-center text-xs text-muted-foreground">
+                                                [Media: {formData.mediaType}]
                                             </div>
-                                        ))}
-                                        {(formData.listAnswers?.length || 0) > 5 && (
-                                            <div className="text-[8px] text-gray-500">... altri {formData.listAnswers!.length - 5}</div>
                                         )}
-                                    </div>
+
+                                        <p className="text-sm font-bold text-white mb-4 line-clamp-3">
+                                            {isClueReveal
+                                                ? "🔒 Risposta nascosta"
+                                                : (formData.question || "Inserisci la domanda...")}
+                                        </p>
+
+                                        {/* Preview: Multiple Choice */}
+                                        {formData.type === "MULTIPLE_CHOICE" && (
+                                            <div className="grid grid-cols-2 gap-1 w-full">
+                                                {(formData.options || ["A", "B", "C", "D"]).map((opt, i) => (
+                                                    <div
+                                                        key={i}
+                                                        className={`p-1 text-[8px] rounded border text-center truncate ${opt === formData.correctAnswer ? 'border-green-500 bg-green-500/10' : 'border-gray-700 bg-gray-800'}`}
+                                                    >
+                                                        {opt || `Opzione ${i + 1}`}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Preview: True/False */}
+                                        {formData.type === "TRUE_FALSE" && (
+                                            <div className="flex gap-2 w-full justify-center">
+                                                <div className={`flex-1 p-2 rounded border text-center text-[10px] font-bold ${formData.correctAnswer === "Vero" ? 'border-green-500 bg-green-500/20 text-green-400' : 'border-gray-700 bg-gray-800 text-gray-500'}`}>
+                                                    VERO
+                                                </div>
+                                                <div className={`flex-1 p-2 rounded border text-center text-[10px] font-bold ${formData.correctAnswer === "Falso" ? 'border-red-500 bg-red-500/20 text-red-400' : 'border-gray-700 bg-gray-800 text-gray-500'}`}>
+                                                    FALSO
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Preview: List */}
+                                        {formData.type === "LIST_GUESSING" && (
+                                            <div className="w-full flex flex-col gap-1">
+                                                {(formData.listAnswers || ["Risposta 1"]).slice(0, 5).map((ans, i) => (
+                                                    <div key={i} className="w-full p-1 bg-gray-800 rounded border border-gray-700 flex text-[8px]">
+                                                        <span className="w-4 text-center bg-gray-700 mr-2">{i + 1}</span>
+                                                        <span className="text-gray-300">{ans || "..."}</span>
+                                                    </div>
+                                                ))}
+                                                {(formData.listAnswers?.length || 0) > 5 && (
+                                                    <div className="text-[8px] text-gray-500">... altri {formData.listAnswers!.length - 5}</div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {/* Preview: CLUE_REVEAL */}
+                                        {isClueReveal && (
+                                            <div className="w-full flex flex-col gap-1">
+                                                <div className="w-full p-1 bg-amber-900/40 rounded border border-amber-700/50 text-[8px] text-amber-300 text-center mb-1">
+                                                    💡 {formData.clues?.length || 0} indizi
+                                                </div>
+                                                {(formData.clues || []).slice(0, 4).map((clue, i) => (
+                                                    <div key={i} className="w-full p-1 bg-gray-800 rounded border border-gray-700 flex text-[8px]">
+                                                        <span className="w-4 text-center bg-amber-800/50 mr-2">{i + 1}</span>
+                                                        <span className="text-gray-300">{clue || "..."}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </>
                                 )}
                             </div>
                         </div>
