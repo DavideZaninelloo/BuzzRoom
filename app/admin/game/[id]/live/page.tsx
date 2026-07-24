@@ -26,6 +26,7 @@ export default function LiveGameControl({
     const [joinUrl, setJoinUrl] = useState<string>("");
     const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
     const [revealedClues, setRevealedClues] = useState<number[]>([]);
+    const [loadError, setLoadError] = useState<string | null>(null);
 
     useEffect(() => {
         if (!roomId) {
@@ -33,15 +34,17 @@ export default function LiveGameControl({
             return;
         }
 
+        // A 404 body ({error: ...}) is truthy: without res.ok checks the page
+        // would render it as a Game/Room and crash on room.teams
         fetch(`/api/games/${gameId}`)
-            .then((res) => res.json())
-            .then(setGame);
+            .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Game non trovato"))))
+            .then(setGame)
+            .catch((err: Error) => setLoadError(err.message || "Game non trovato"));
 
         fetch(`/api/rooms/${roomId}`)
-            .then((res) => res.json())
-            .then((data) => {
-                setRoom(data);
-            });
+            .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Room non trovata o scaduta"))))
+            .then(setRoom)
+            .catch((err: Error) => setLoadError(err.message || "Room non trovata o scaduta"));
 
         const fetchSystemInfo = async () => {
             const res = await fetch("/api/system/info");
@@ -162,6 +165,24 @@ export default function LiveGameControl({
     const openScreenView = () => {
         window.open(`/screen/${roomId}`, "_blank");
     };
+
+    if (loadError) {
+        return (
+            <div className="min-h-screen flex items-center justify-center p-6">
+                <div className="card text-center max-w-md">
+                    <p className="text-4xl mb-4">🚪</p>
+                    <h1 className="text-xl font-bold mb-2">{loadError}</h1>
+                    <p className="text-muted text-sm mb-6">
+                        La room potrebbe essere scaduta o il server è stato riavviato.
+                        Torna alla dashboard e avvia una nuova room.
+                    </p>
+                    <button onClick={() => router.push("/admin")} className="btn btn-primary w-full">
+                        ← Torna alla Dashboard
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     if (!room || !game) {
         return (

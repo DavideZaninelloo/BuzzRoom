@@ -25,6 +25,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     } | null>(null);
     const [gameWinner, setGameWinner] = useState<Team | null>(null);
     const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
+    const [roomError, setRoomError] = useState<string | null>(null);
     const lastRoundIndexRef = useRef<number | null>(null);
     // FIX: Clock offset for timer synchronization (server clock - local clock)
     const clockOffsetRef = useRef(0);
@@ -58,9 +59,10 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             QRCode.toDataURL(joinUrl, {
                 width: 400,
                 margin: 2,
+                // Dark modules on white so phone cameras can read the QR
                 color: {
-                    dark: "#ffffff",
-                    light: "#00000000" // Transparent background
+                    dark: "#0f172a",
+                    light: "#ffffff"
                 }
             }).then(setQrCodeUrl);
         };
@@ -160,6 +162,14 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             playSound("gameEnd");
         });
 
+        socket.on("ERROR", (data: { message: string }) => {
+            // Without this, a Screen opened on a dead/expired room spins
+            // forever on "Connessione in corso..."
+            if (data?.message === "Room not found") {
+                setRoomError(data.message);
+            }
+        });
+
         return () => {
             socket.off("ROOM_STATE");
             socket.off("ROUND_START");
@@ -171,6 +181,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             socket.off("MEDIA_REVEALED");
             socket.off("CLUE_REVEALED");
             socket.off("GAME_END");
+            socket.off("ERROR");
         };
     }, [socket, roomId]);
 
@@ -263,6 +274,21 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         // FIX: cancel animation frame on cleanup
         return () => cancelAnimationFrame(rafId);
     }, [room?.timer]);
+
+    if (roomError) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-[var(--background)]">
+                <div className="text-center">
+                    <div className="text-6xl mb-4">🚪</div>
+                    <h1 className="text-3xl font-bold mb-2">Room non trovata</h1>
+                    <p className="text-muted text-lg">
+                        La room <span className="font-mono font-bold">{roomId}</span> non esiste o è scaduta.
+                    </p>
+                    <p className="text-muted mt-2">Crea una nuova room dalla dashboard Master.</p>
+                </div>
+            </div>
+        );
+    }
 
     if (!room) {
         return (
