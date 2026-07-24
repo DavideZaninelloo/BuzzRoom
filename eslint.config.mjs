@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // macOS AppleDouble metadata files (exFAT/external drives)
+    "**/._*",
   ]),
 ]);
 

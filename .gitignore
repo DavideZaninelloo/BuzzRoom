@@ -24,6 +24,16 @@
 .DS_Store
 *.pem
 
+# macOS AppleDouble files (exFAT/external drives)
+._*
+
+# local tooling / scratch
+/.claude/
+
+# user uploads (runtime data)
+/public/uploads/*
+!/public/uploads/.gitkeep
+
 # debug
 npm-debug.log*
 yarn-debug.log*

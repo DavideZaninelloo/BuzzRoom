@@ -14,6 +14,15 @@ const port = parseInt(process.env.PORT || "3000", 10);
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
+// A single bad packet or failed async write must not kill the whole game night:
+// log and keep serving instead of crashing silently mid-game.
+process.on("unhandledRejection", (reason) => {
+    console.error("[Server] Unhandled promise rejection:", reason);
+});
+process.on("uncaughtException", (error) => {
+    console.error("[Server] Uncaught exception:", error);
+});
+
 app.prepare().then(async () => {
     // Initialize JSON storage
     await initStorage();
@@ -102,4 +111,8 @@ app.prepare().then(async () => {
 
     process.on("SIGTERM", () => shutdown("SIGTERM"));
     process.on("SIGINT", () => shutdown("SIGINT"));
+}).catch((error) => {
+    console.error("[Server] ❌ Failed to start:", error);
+    console.error("Hint: se l'errore riguarda la cache ('Loading persistence directory failed'), cancella la cartella .next e riavvia.");
+    process.exit(1);
 });

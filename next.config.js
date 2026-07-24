@@ -35,7 +35,16 @@ const nextConfig = {
         serverActions: {
             allowedOrigins: ["*"],
         },
+        // Turbopack's persistent cache gets corrupted on exFAT volumes
+        // ("Loading persistence directory failed: invalid digit found in
+        // string" on every restart) — keep it off, the project is small
+        turbopackFileSystemCacheForDev: false,
+        turbopackFileSystemCacheForBuild: false,
     },
+
+    // Next 16 builds with Turbopack by default; an empty config keeps defaults
+    // and silences the webpack+turbopack coexistence error
+    turbopack: {},
 
     // Disable strict mode for Socket.io compatibility (prevents double-mount effects)
     reactStrictMode: false,
