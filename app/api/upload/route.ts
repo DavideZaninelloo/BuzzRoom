@@ -7,6 +7,23 @@ import { requireAdmin } from "@/lib/adminAuth";
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
 
+// Whole file is buffered in memory before writing, so cap the size
+const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+
+// The stored extension comes from this map, never from the client filename:
+// a spoofed name like "x.html" must not end up served from /uploads as HTML
+const MIME_EXTENSIONS: Record<string, string> = {
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/m4a": "m4a",
+    "audio/x-m4a": "m4a",
+    "video/mp4": "mp4",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/webp": "webp",
+};
+
 // Ensure upload directory exists
 async function ensureUploadDir() {
     try {
@@ -31,27 +48,22 @@ export async function POST(request: NextRequest) {
         }
 
         // Validate file type
-        const allowedTypes = [
-            "audio/mpeg",
-            "audio/mp3",
-            "audio/m4a",
-            "audio/x-m4a",
-            "video/mp4",
-            "image/jpeg",
-            "image/png",
-            "image/gif",
-            "image/webp",
-        ];
-
-        if (!allowedTypes.includes(file.type)) {
+        const extension = MIME_EXTENSIONS[file.type];
+        if (!extension) {
             return NextResponse.json(
                 { error: "Invalid file type. Allowed: mp3, m4a, mp4, jpg, png, gif, webp" },
                 { status: 400 }
             );
         }
 
-        // Generate unique filename
-        const extension = file.name.split(".").pop();
+        if (file.size > MAX_FILE_SIZE) {
+            return NextResponse.json(
+                { error: `File too large. Max ${MAX_FILE_SIZE / (1024 * 1024)} MB` },
+                { status: 413 }
+            );
+        }
+
+        // Generate unique filename (uuid + allowlisted extension)
         const filename = `${uuidv4()}.${extension}`;
         const filepath = path.join(UPLOAD_DIR, filename);
 

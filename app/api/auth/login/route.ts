@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createAdminToken } from "@/lib/adminToken";
 
 export async function POST(request: NextRequest) {
     try {
@@ -13,11 +14,16 @@ export async function POST(request: NextRequest) {
         }
 
         if (password === adminPassword) {
+            const token = createAdminToken();
+            if (!token) {
+                return NextResponse.json({ error: "Internal error" }, { status: 500 });
+            }
+
             const response = NextResponse.json({ success: true });
 
-            // Set simple auth cookie
-            // Using httpOnly for security, but no secure flag for localhost/HTTP support
-            response.cookies.set("admin_session", "true", {
+            // Signed session token (see lib/adminToken.ts).
+            // httpOnly for security; no secure flag so it works over plain HTTP on LAN
+            response.cookies.set("admin_session", token, {
                 httpOnly: true,
                 path: "/",
                 maxAge: 60 * 60 * 24 * 7, // 1 week

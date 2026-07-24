@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isValidAdminToken } from "./adminToken";
 
 export function requireAdmin(request: NextRequest): NextResponse | null {
-    const session = request.cookies.get("admin_session")?.value;
-    if (session !== "true") {
+    const token = request.cookies.get("admin_session")?.value;
+    if (!isValidAdminToken(token)) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return null;

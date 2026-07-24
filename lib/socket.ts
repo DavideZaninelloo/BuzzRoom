@@ -1,6 +1,7 @@
 // Socket.io event handlers
 import { Server, Socket } from "socket.io";
 import { store } from "./store";
+import { isValidAdminToken } from "./adminToken";
 import { v4 as uuidv4 } from "uuid";
 import {
     JoinRoomPayload,
@@ -15,6 +16,26 @@ import {
     Team,
 } from "../types/game";
 
+// Events only the Master may trigger — gated by the admin session cookie.
+// Without this, any phone on the LAN could drive the whole game.
+const ADMIN_EVENTS = new Set([
+    "START_ROUND",
+    "OPEN_BUZZER",
+    "CLOSE_BUZZER",
+    "MARK_CORRECT",
+    "MARK_WRONG",
+    "NEXT_ROUND",
+    "REVEAL_ANSWER",
+    "REVEAL_CLUE",
+    "REVEAL_MEDIA",
+]);
+
+function getCookieValue(cookieHeader: string | undefined, name: string): string | undefined {
+    if (!cookieHeader) return undefined;
+    const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
+    return match ? decodeURIComponent(match[1]) : undefined;
+}
+
 // Helper: broadcast ROOM_STATE with server timestamp for clock sync
 function broadcastRoomState(io: Server, roomId: string, room: Room): void {
     io.to(roomId).emit("ROOM_STATE", { ...room, serverTimestamp: Date.now() });
@@ -26,8 +47,27 @@ function sendRoomState(socket: Socket, room: Room): void {
 }
 
 export function initSocket(io: Server): void {
+    // Tag each socket as admin/not based on its handshake cookie
+    io.use((socket, next) => {
+        const token = getCookieValue(socket.handshake.headers.cookie, "admin_session");
+        socket.data.isAdmin = isValidAdminToken(token);
+        next();
+    });
+
     io.on("connection", (socket: Socket) => {
-        console.log(`[Socket] Client connected: ${socket.id}`);
+        console.log(`[Socket] Client connected: ${socket.id}${socket.data.isAdmin ? " (admin)" : ""}`);
+
+        // Reject admin-only events from non-admin sockets, in one place,
+        // before any admin handler runs
+        socket.use((packet, next) => {
+            const event = packet[0] as string;
+            if (ADMIN_EVENTS.has(event) && !socket.data.isAdmin) {
+                console.warn(`[Socket] Blocked unauthorized ${event} from ${socket.id}`);
+                socket.emit("ERROR", { message: "Unauthorized" });
+                return next(new Error("Unauthorized"));
+            }
+            next();
+        });
 
         // Client joins a room (no player entity, only teams)
         socket.on("JOIN_ROOM", (payload: JoinRoomPayload) => {
