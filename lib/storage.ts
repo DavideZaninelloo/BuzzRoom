@@ -3,7 +3,7 @@ import { Low } from "lowdb";
 import { JSONFile } from "lowdb/node";
 import { Game, Room } from "../types/game";
 import path from "path";
-import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from "fs";
 
 interface DatabaseSchema {
     games: Game[];
@@ -11,6 +11,7 @@ interface DatabaseSchema {
 }
 
 const dbPath = path.join(process.cwd(), "data", "games.json");
+const examplePath = path.join(process.cwd(), "data", "games.example.json");
 const defaultData: DatabaseSchema = { games: [], rooms: [] };
 
 let db: Low<DatabaseSchema> | null = null;
@@ -24,9 +25,21 @@ async function getDb(): Promise<Low<DatabaseSchema>> {
         mkdirSync(dataDir, { recursive: true });
     }
 
-    // Ensure file exists
+    // First run: seed from the demo quiz if present, so a fresh clone has a
+    // playable game out of the box (data/games.json itself is gitignored)
     if (!existsSync(dbPath)) {
-        writeFileSync(dbPath, JSON.stringify(defaultData, null, 2));
+        if (existsSync(examplePath)) {
+            try {
+                const example = readFileSync(examplePath, "utf-8");
+                JSON.parse(example); // validate before copying
+                writeFileSync(dbPath, example);
+                console.log("[Storage] Seeded data/games.json from games.example.json");
+            } catch {
+                writeFileSync(dbPath, JSON.stringify(defaultData, null, 2));
+            }
+        } else {
+            writeFileSync(dbPath, JSON.stringify(defaultData, null, 2));
+        }
     }
 
     const adapter = new JSONFile<DatabaseSchema>(dbPath);

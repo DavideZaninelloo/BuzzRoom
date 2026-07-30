@@ -1,0 +1,76 @@
+{
+  "games": [
+    {
+      "id": "demo-quiz-italia",
+      "name": "Quiz Demo — Serata Italiana",
+      "createdAt": "2026-07-29T18:00:00.000Z",
+      "rounds": [
+        {
+          "id": "demo-round-1",
+          "type": "BUZZER",
+          "question": "Canta il ritornello di una canzone italiana famosa degli anni '80!",
+          "points": 10,
+          "penalty": 5,
+          "allowRetry": true,
+          "options": [],
+          "correctAnswer": "",
+          "listAnswers": [],
+          "timeLimit": 30
+        },
+        {
+          "id": "demo-round-2",
+          "type": "MULTIPLE_CHOICE",
+          "question": "Quale tra queste città è stata la prima capitale del Regno d'Italia?",
+          "points": 10,
+          "penalty": 0,
+          "allowRetry": true,
+          "options": ["Napoli", "Firenze", "Torino", "Roma"],
+          "correctAnswer": "Torino",
+          "listAnswers": [],
+          "timeLimit": 20
+        },
+        {
+          "id": "demo-round-3",
+          "type": "TRUE_FALSE",
+          "question": "La Sicilia è l'isola più grande del Mar Mediterraneo?",
+          "points": 10,
+          "penalty": 5,
+          "allowRetry": true,
+          "options": [],
+          "correctAnswer": "Vero",
+          "listAnswers": [],
+          "timeLimit": 15
+        },
+        {
+          "id": "demo-round-4",
+          "type": "LIST_GUESSING",
+          "question": "Indovina 5 dei condimenti classici della pizza più ordinati in Italia!",
+          "points": 5,
+          "penalty": 0,
+          "allowRetry": true,
+          "options": [],
+          "correctAnswer": "",
+          "listAnswers": ["Margherita", "Diavola", "Quattro Stagioni", "Capricciosa", "Quattro Formaggi"]
+        },
+        {
+          "id": "demo-round-5",
+          "type": "CLUE_REVEAL",
+          "question": "Indovina il personaggio storico dagli indizi!",
+          "points": 15,
+          "penalty": 0,
+          "allowRetry": true,
+          "options": [],
+          "correctAnswer": "Leonardo da Vinci",
+          "listAnswers": [],
+          "clues": [
+            "È nato in Toscana nel 1452",
+            "Era pittore, inventore e scienziato",
+            "Ha dipinto un celebre ritratto con un sorriso enigmatico"
+          ],
+          "pointsDecrement": 5
+        }
+      ]
+    }
+  ],
+  "rooms": []
+}

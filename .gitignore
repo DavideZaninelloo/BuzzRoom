@@ -27,8 +27,12 @@
 # macOS AppleDouble files (exFAT/external drives)
 ._*
 
-# local tooling / scratch
+# local tooling / scratch (personal dev workflow, not part of the game)
 /.claude/
+/directives/
+/logs/
+/scripts/merge_daily_log.py
+/scripts/write_micro_log.py
 
 # user uploads (runtime data)
 /public/uploads/*
@@ -50,9 +54,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local data
+# local data (personal games + persisted rooms are never committed)
 /data/*
 !/data/.keep
+!/data/games.example.json
 
 # logs
 *.log
