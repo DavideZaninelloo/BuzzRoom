@@ -69,8 +69,30 @@ export function initSocket(io: Server): void {
             next();
         });
 
+        // Wrap every game handler: validate the payload has a roomId,
+        // normalize it to uppercase in one place, and turn any thrown error
+        // into an ERROR event instead of crashing the connection or process.
+        const on = <T extends { roomId: string }>(
+            event: string,
+            handler: (payload: T) => void
+        ) => {
+            socket.on(event, (raw: unknown) => {
+                try {
+                    const payload = raw as T | undefined;
+                    if (!payload || typeof payload.roomId !== "string" || payload.roomId.trim() === "") {
+                        socket.emit("ERROR", { message: `Invalid payload for ${event}` });
+                        return;
+                    }
+                    handler({ ...payload, roomId: payload.roomId.toUpperCase() });
+                } catch (err) {
+                    console.error(`[Socket] Error in ${event} handler:`, err);
+                    socket.emit("ERROR", { message: "Internal server error" });
+                }
+            });
+        };
+
         // Client joins a room (no player entity, only teams)
-        socket.on("JOIN_ROOM", (payload: JoinRoomPayload) => {
+        on("JOIN_ROOM", (payload: JoinRoomPayload) => {
             const { roomId: rawRoomId } = payload;
             const roomId = rawRoomId.toUpperCase(); // Normalize to uppercase
 
@@ -111,7 +133,7 @@ export function initSocket(io: Server): void {
         });
 
         // Client creates a team (one phone == one team)
-        socket.on("CREATE_TEAM", (payload: CreateTeamPayload) => {
+        on("CREATE_TEAM", (payload: CreateTeamPayload) => {
             const { roomId, teamName, color } = payload;
             const room = store.getRoom(roomId);
 
@@ -141,7 +163,7 @@ export function initSocket(io: Server): void {
         });
 
         // Client joins existing team (handoff telefono alla squadra)
-        socket.on("JOIN_TEAM", (payload: JoinTeamPayload) => {
+        on("JOIN_TEAM", (payload: JoinTeamPayload) => {
             const { roomId, teamId } = payload;
             const room = store.getRoom(roomId);
 
@@ -161,7 +183,7 @@ export function initSocket(io: Server): void {
         });
 
         // Team buzzes
-        socket.on("BUZZ", (payload: BuzzPayload) => {
+        on("BUZZ", (payload: BuzzPayload) => {
             const { roomId, teamId: payloadTeamId } = payload;
             const room = store.getRoom(roomId);
 
@@ -218,7 +240,7 @@ export function initSocket(io: Server): void {
         });
 
         // Team reconnects
-        socket.on("RECONNECT", (payload: { roomId: string; teamId: string }) => {
+        on("RECONNECT", (payload: { roomId: string; teamId: string }) => {
             const { roomId, teamId } = payload;
 
             console.log(`[Socket] RECONNECT attempt for team ${teamId} in room ${roomId}`);
@@ -257,7 +279,7 @@ export function initSocket(io: Server): void {
         // === ADMIN EVENTS ===
 
         // Admin starts round
-        socket.on("START_ROUND", (payload: AdminPayload) => {
+        on("START_ROUND", (payload: AdminPayload) => {
             const { roomId } = payload;
             console.log(`[Socket] START_ROUND received for room ${roomId}`);
 
@@ -318,7 +340,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin opens buzzer
-        socket.on("OPEN_BUZZER", (payload: AdminPayload) => {
+        on("OPEN_BUZZER", (payload: AdminPayload) => {
             const { roomId } = payload;
 
             // IMAGE_SLIDE rounds never use a buzzer
@@ -343,7 +365,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin closes buzzer
-        socket.on("CLOSE_BUZZER", (payload: AdminPayload) => {
+        on("CLOSE_BUZZER", (payload: AdminPayload) => {
             const { roomId } = payload;
             const updatedRoom = store.closeBuzzer(roomId);
 
@@ -355,7 +377,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin marks answer as correct
-        socket.on("MARK_CORRECT", (payload: AdminPayload) => {
+        on("MARK_CORRECT", (payload: AdminPayload) => {
             const { roomId } = payload;
             const room = store.getRoom(roomId);
 
@@ -399,7 +421,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin marks answer as wrong
-        socket.on("MARK_WRONG", (payload: AdminPayload) => {
+        on("MARK_WRONG", (payload: AdminPayload) => {
             const { roomId } = payload;
             const room = store.getRoom(roomId);
 
@@ -463,7 +485,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin goes to next round
-        socket.on("NEXT_ROUND", (payload: AdminPayload) => {
+        on("NEXT_ROUND", (payload: AdminPayload) => {
             const { roomId } = payload;
             const room = store.getRoom(roomId);
 
@@ -514,7 +536,7 @@ export function initSocket(io: Server): void {
         });
 
         // Screen/Admin joins room as observer
-        socket.on("JOIN_AS_OBSERVER", (payload: { roomId: string }) => {
+        on("JOIN_AS_OBSERVER", (payload: { roomId: string }) => {
             const { roomId } = payload;
             const room = store.getRoom(roomId);
 
@@ -546,7 +568,7 @@ export function initSocket(io: Server): void {
         });
 
         // Team submits answer (MC / TF)
-        socket.on("SUBMIT_ANSWER", (payload: SubmitAnswerPayload) => {
+        on("SUBMIT_ANSWER", (payload: SubmitAnswerPayload) => {
             const { roomId, teamId, answer } = payload;
             const room = store.getRoom(roomId);
 
@@ -640,7 +662,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin reveals an answer in List Guessing mode
-        socket.on("REVEAL_ANSWER", (payload: RevealAnswerPayload) => {
+        on("REVEAL_ANSWER", (payload: RevealAnswerPayload) => {
             const { roomId, answerIndex, teamId } = payload;
             const room = store.getRoom(roomId);
 
@@ -685,7 +707,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin reveals a clue in CLUE_REVEAL mode
-        socket.on("REVEAL_CLUE", (payload: RevealCluePayload) => {
+        on("REVEAL_CLUE", (payload: RevealCluePayload) => {
             const { roomId, clueIndex } = payload;
             const room = store.getRoom(roomId);
 
@@ -723,7 +745,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin reveals media on screen
-        socket.on("REVEAL_MEDIA", (payload: AdminPayload) => {
+        on("REVEAL_MEDIA", (payload: AdminPayload) => {
             const { roomId } = payload;
             const room = store.getRoom(roomId);
 
