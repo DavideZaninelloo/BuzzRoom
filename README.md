@@ -4,7 +4,7 @@ Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un 
 
 **Stack:** Next.js 16 · Socket.io · TypeScript · Tailwind CSS · LowDB
 
-[![CI](https://github.com/DavideZaninelloo/Manuel_Games/actions/workflows/ci.yml/badge.svg)](https://github.com/DavideZaninelloo/Manuel_Games/actions/workflows/ci.yml)
+[![CI](https://github.com/DavideZaninelloo/BuzzRoom/actions/workflows/ci.yml/badge.svg)](https://github.com/DavideZaninelloo/BuzzRoom/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ## Screenshots
@@ -57,8 +57,8 @@ Per il case study tecnico completo (sfide, trade-off, bug risolti): vedi [`CASE_
 ## Quick start
 
 ```bash
-git clone https://github.com/DavideZaninelloo/Manuel_Games.git buzzroom
-cd buzzroom
+git clone https://github.com/DavideZaninelloo/BuzzRoom.git
+cd BuzzRoom
 npm install
 
 cp .env.example .env.local

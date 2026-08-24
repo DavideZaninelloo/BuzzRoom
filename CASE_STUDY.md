@@ -1,6 +1,6 @@
 # Case Study: BuzzRoom — Realtime Quiz Platform
 
-> Portfolio-ready technical overview. Repo: [github.com/DavideZaninelloo/Manuel_Games](https://github.com/DavideZaninelloo/Manuel_Games) · License: MIT
+> Portfolio-ready technical overview. Repo: [github.com/DavideZaninelloo/BuzzRoom](https://github.com/DavideZaninelloo/BuzzRoom) · License: MIT
 
 ## Project overview
 
@@ -93,8 +93,8 @@
 ## Try it locally (2 minutes)
 
 ```bash
-git clone https://github.com/DavideZaninelloo/Manuel_Games.git buzzroom
-cd buzzroom && npm install
+git clone https://github.com/DavideZaninelloo/BuzzRoom.git
+cd BuzzRoom && npm install
 cp .env.example .env.local   # set ADMIN_PASSWORD
 npm run dev
 ```

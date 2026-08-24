@@ -40,7 +40,7 @@ export default function Home() {
 
         <p className="text-center text-sm text-muted-foreground mb-16">
           <a
-            href="https://github.com/DavideZaninelloo/Manuel_Games"
+            href="https://github.com/DavideZaninelloo/BuzzRoom"
             className="underline underline-offset-4 hover:text-foreground transition-colors"
             target="_blank"
             rel="noopener noreferrer"

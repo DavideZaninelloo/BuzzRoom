@@ -107,7 +107,7 @@ app.prepare().then(() => {
 ## 📁 Struttura del Progetto
 
 ```
-Manuel_Games/
+BuzzRoom/
 ├── server.ts                 # Entry point con Socket.io
 ├── lib/
 │   ├── socket.ts             # Event handlers Socket.io
