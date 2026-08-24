@@ -16,7 +16,7 @@
   <ellipse cx="480" cy="800" rx="200" ry="40" fill="#334155" opacity="0.5"/>
   <ellipse cx="1400" cy="820" rx="280" ry="50" fill="#334155" opacity="0.5"/>
   <text x="960" y="480" text-anchor="middle" font-family="system-ui, sans-serif" font-size="72" font-weight="800" fill="white">Serata Italiana</text>
-  <text x="960" y="560" text-anchor="middle" font-family="system-ui, sans-serif" font-size="36" fill="#94a3b8">Manuel Games  Demo Slide</text>
+  <text x="960" y="560" text-anchor="middle" font-family="system-ui, sans-serif" font-size="36" fill="#94a3b8">BuzzRoom — Demo Slide</text>
   <g transform="translate(860, 600)">
     <rect x="0" y="0" width="80" height="50" fill="#009246"/>
     <rect x="80" y="0" width="80" height="50" fill="white"/>

@@ -1,10 +1,10 @@
-# Case Study: Manuel Games — Realtime Quiz Platform
+# Case Study: BuzzRoom — Realtime Quiz Platform
 
 > Portfolio-ready technical overview. Repo: [github.com/DavideZaninelloo/Manuel_Games](https://github.com/DavideZaninelloo/Manuel_Games) · License: MIT
 
 ## Project overview
 
-**Manuel Games** is a real-time multiplayer quiz platform that brings TV game-show energy into the living room. Players use smartphones as controllers; a TV or projector shows questions, media, and live leaderboards. Everything runs **100% on the local network** — no cloud, no accounts for players.
+**BuzzRoom** is a real-time multiplayer quiz platform that brings TV game-show energy into the living room. Players use smartphones as controllers; a TV or projector shows questions, media, and live leaderboards. Everything runs **100% on the local network** — no cloud, no accounts for players.
 
 ### Roles
 
@@ -85,16 +85,16 @@
 
 ## What I’d highlight on a portfolio
 
-- **End-to-end product:** not a toy demo — lobby, 6 round types, media upload, QR join, sounds on screen
+- **End-to-end product:** lobby, 6 round types, media upload, QR join, sounds on screen
 - **Realtime systems:** event design, server authority, reconnect handling
 - **UX constraints:** player view is `100vh` no-scroll; TV view readable at distance
-- **Production hygiene:** signed sessions, upload MIME checks, CI (lint + tsc + build), open-source LICENSE
+- **Production hygiene:** signed sessions, upload MIME checks, CI (lint + tsc + build), MIT license
 
 ## Try it locally (2 minutes)
 
 ```bash
-git clone https://github.com/DavideZaninelloo/Manuel_Games.git
-cd Manuel_Games && npm install
+git clone https://github.com/DavideZaninelloo/Manuel_Games.git buzzroom
+cd buzzroom && npm install
 cp .env.example .env.local   # set ADMIN_PASSWORD
 npm run dev
 ```
@@ -112,4 +112,4 @@ npm run dev
 
 ---
 
-*Living document — aligned with release v1.0.0 (open source, August 2026).*
+*Living document — BuzzRoom v1.0.0 (open source, August 2026).*

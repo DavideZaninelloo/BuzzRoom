@@ -1,4 +1,4 @@
-# Contributing to Manuel Games
+# Contributing to BuzzRoom
 
 Grazie per l’interesse nel progetto!
 

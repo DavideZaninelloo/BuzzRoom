@@ -1,4 +1,4 @@
-# Manuel Games
+# BuzzRoom
 
 Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un host gestisce la partita dal PC, i giocatori usano il telefono come controller, e una TV o proiettore mostra domande, media e classifica — tutto sulla stessa rete Wi‑Fi, senza cloud.
 
@@ -6,6 +6,14 @@ Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un 
 
 [![CI](https://github.com/DavideZaninelloo/Manuel_Games/actions/workflows/ci.yml/badge.svg)](https://github.com/DavideZaninelloo/Manuel_Games/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+## Screenshots
+
+| Landing | Admin live (buzzer) | TV screen | Mobile player |
+|---------|---------------------|-----------|---------------|
+| ![Landing](./public/screenshots/landing.png) | ![Admin](./public/screenshots/admin-live-buzzer.png) | ![Screen](./public/screenshots/screen-round.png) | ![Player](./public/screenshots/player-buzzer.png) |
+
+Altri: `admin-dashboard`, `admin-game-editor`, `screen-lobby`, `player-join-team` in [`public/screenshots/`](public/screenshots/).
 
 ## Cosa puoi fare
 
@@ -49,8 +57,8 @@ Per il case study tecnico completo (sfide, trade-off, bug risolti): vedi [`CASE_
 ## Quick start
 
 ```bash
-git clone https://github.com/DavideZaninelloo/Manuel_Games.git
-cd Manuel_Games
+git clone https://github.com/DavideZaninelloo/Manuel_Games.git buzzroom
+cd buzzroom
 npm install
 
 cp .env.example .env.local

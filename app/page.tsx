@@ -16,7 +16,7 @@ export default function Home() {
 
         <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight mb-6 leading-tight">
           <span className="bg-clip-text text-transparent bg-gradient-to-r from-primary via-accent to-secondary">
-            Manuel Games
+            BuzzRoom
           </span>
           <br />
           <span className="text-foreground">Quiz realtime.</span>
