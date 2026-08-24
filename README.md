@@ -1,129 +1,91 @@
-# Manuel Games
+# Manuel Games 🎮
 
-Piattaforma quiz multiplayer in tempo reale: un host controlla la partita, i giocatori usano il telefono come controller, il tutto sincronizzato su uno schermo principale.
+Piattaforma **quiz multiplayer in tempo reale**: un host controlla la partita, i giocatori usano il telefono come controller (buzzer + risposte), e tutto è sincronizzato su uno schermo principale (TV/proiettore). Pensato per serate in casa con amici e famiglia, sulla stessa rete Wi‑Fi.
 
-**Stack**: Next.js, Socket.io, Tailwind, LowDB
+**Stack**: Next.js 16 (App Router) · Socket.io · TypeScript · Tailwind CSS · LowDB · custom Node server
 
-## Requisiti (PC nuovo, senza niente installato)
+## ✨ Caratteristiche
 
-1. **Node.js LTS (18+ o 20+)** con npm incluso.
-   - Scarica l'installer ufficiale oppure usa il package manager del tuo sistema.
-2. **Git** (solo se vuoi clonare la repo via terminale).
-3. **Rete Wi‑Fi condivisa**: PC + telefoni devono stare sulla stessa rete per giocare insieme.
+- 📱 **Controller sul telefono** — i giocatori entrano scansionando un QR code, nessuna app da installare
+- ⚡ **Realtime** — buzzer istantaneo via Socket.io, con fallback automatico in polling HTTP
+- 🖥️ **Modalità Schermo** — vista dedicata per TV/proiettore con domande, media, timer e classifica live
+- 🎮 **6 modalità di gioco** — Buzzer, Risposta multipla, Vero/Falso, Indovina la lista, Indizi progressivi, Immagine
+- 🛠️ **Dashboard Master** — creazione partite, gestione media, controllo live, correzione punteggi
+- 🔒 **Pensato per il gioco in locale** — sessione admin firmata, eventi di controllo protetti, upload validati
 
-Link utili:
-- [Node.js](https://nodejs.org/)
-- [Git](https://git-scm.com/)
+## 📸 Screenshot
 
-## Installazione guidata per sistema operativo
+<!-- Sostituisci questi placeholder con screenshot reali (cartella docs/screenshots/):
+     1. Dashboard Master  2. Vista Schermo con QR  3. Controller sul telefono (buzzer) -->
 
-**Windows 10/11**
-1. Installa Node.js LTS dal sito ufficiale (include npm).
-2. Installa Git dal sito ufficiale (opzionale, solo se vuoi clonare).
-3. Verifica da PowerShell:
-   ```powershell
-   node -v
-   npm -v
-   git --version
-   ```
+| Master | Schermo (TV) | Player (telefono) |
+|--------|--------------|-------------------|
+| _screenshot_ | _screenshot_ | _screenshot_ |
 
-**macOS**
-1. Installa Homebrew (se non ce l'hai):
-   ```bash
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   ```
-2. Installa Node.js e Git:
-   ```bash
-   brew install node git
-   ```
-3. Verifica:
-   ```bash
-   node -v
-   npm -v
-   git --version
-   ```
+## 🚀 Avvio rapido
 
-**Linux (Ubuntu/Debian)**
-1. Installa Node.js 18+ con nvm (consigliato):
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
-   ```
-2. Riavvia il terminale e installa Node.js:
-   ```bash
-   nvm install 18
-   nvm use 18
-   ```
-3. Installa Git:
-   ```bash
-   sudo apt update
-   sudo apt install -y git
-   ```
-4. Verifica:
-   ```bash
-   node -v
-   npm -v
-   git --version
-   ```
+### Requisiti
+- **Node.js 20.9+** (richiesto da Next.js 16) con npm incluso — [nodejs.org](https://nodejs.org/)
+- **Git** (per clonare la repo) — [git-scm.com](https://git-scm.com/)
+- **Rete Wi‑Fi condivisa** tra PC e telefoni
 
-## Ottenere il progetto
-
-Hai due opzioni:
-
-1. **Clona la repo (consigliato)**
-   ```bash
-   git clone https://github.com/DavideZaninelloo/Manuel_Games.git
-   cd Manuel_Games
-   ```
-
-2. **Hai già la cartella da un amico**
-   - Copia la cartella sul PC
-   - Apri il terminale nella cartella del progetto
-
-## Installazione dipendenze
-
-Dentro la cartella del progetto:
+### 1. Clona e installa
 
 ```bash
+git clone https://github.com/DavideZaninelloo/Manuel_Games.git
+cd Manuel_Games
 npm install
 ```
 
-## Configurazione Admin (opzionale ma consigliata)
+### 2. Imposta la password Master
 
-Per usare la sezione admin serve una password. Crea un file `.env.local` nella root del progetto e aggiungi:
+L'area Master è protetta da password. Crea un file `.env` nella root:
 
-```env
-ADMIN_PASSWORD=una_password_a_scelta
+```bash
+echo 'ADMIN_PASSWORD=scegli-una-password' > .env
 ```
 
-## Avvio in locale
+> Senza questa variabile il login Master non funziona. Il file `.env` non viene mai committato.
+
+### 3. Avvia
 
 ```bash
 npm run dev
 ```
 
-Poi apri nel browser del PC:
-- `http://localhost:3000` (landing)
-- `http://localhost:3000/screen` (schermo principale)
-- `http://localhost:3000/play` (controller giocatori)
-- `http://localhost:3000/admin` (admin, richiede password)
+Al primo avvio viene caricato un **quiz demo** già pronto (`data/games.example.json`). Poi apri sul PC:
 
-## Giocare da telefono
+- `http://localhost:3000` — landing
+- `http://localhost:3000/admin` — Dashboard Master (password dal `.env`)
 
-Assicurati che telefono e PC siano sulla **stessa Wi‑Fi**.
+Lo **Schermo** e i **Player** si aprono dalla partita: dalla dashboard Master crei una room, e sullo schermo compare il QR che i telefoni scansionano per entrare.
 
-Dal telefono apri:
-- `http://IP-DEL-PC:3000/play`
+## 📶 Giocare dai telefoni
 
-Esempio: `http://192.168.1.20:3000/play`
+PC e telefoni devono essere sulla **stessa Wi‑Fi**. All'avvio il server stampa nel terminale l'indirizzo di rete (es. `http://192.168.1.20:3000`). I giocatori scansionano il QR mostrato sullo Schermo — nessuna configurazione manuale.
 
-## Problemi comuni
+## 🧩 Come si gioca
 
-- **Porta 3000 occupata**: chiudi altri server o cambia la porta con `PORT=3001 npm run dev`.
-- **Il telefono non vede il PC**: controlla che siano sulla stessa rete e che il firewall non blocchi la porta 3000.
+1. Il Master crea una partita (o usa il quiz demo) e avvia una **room**
+2. Sullo Schermo compare il **QR code** → i giocatori lo scansionano e creano/uniscono le squadre
+3. Il Master avvia i round e li controlla dalla dashboard live
+4. Punteggi e classifica si aggiornano in tempo reale su tutti i dispositivi
 
-## Comandi utili
+## 🛠️ Comandi
 
-- `npm run dev` avvia il server di sviluppo
-- `npm run build` crea la build di produzione
-- `npm run start` avvia la build in produzione
-- `npm run lint` controlla lo stile del codice
+```bash
+npm run dev     # server di sviluppo (custom server + Socket.io)
+npm run build   # build di produzione
+npm run start   # avvio in produzione
+npm run lint    # controllo stile del codice
+```
+
+## ❓ Problemi comuni
+
+- **Porta 3000 occupata** → avvia su un'altra porta: `PORT=3001 npm run dev`
+- **Il telefono non vede il PC** → verifica stessa Wi‑Fi e che il firewall non blocchi la porta
+- **Login Master non funziona** → controlla che esista `.env` con `ADMIN_PASSWORD`
+
+## 📄 Licenza
+
+Progetto personale a scopo dimostrativo/portfolio.
