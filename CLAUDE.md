@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Manuel Games** è una web app realtime per quiz serali in locale (famiglia/amici) con architettura multi-ruolo: Master (desktop), Screen (TV/proiettore) e Player (mobile). Il sistema gestisce partite con buzzer realtime, media multimediali e classifica live.
+**BuzzRoom** è una web app realtime per quiz serali in locale (famiglia/amici) con architettura multi-ruolo: Master (desktop), Screen (TV/proiettore) e Player (mobile). Il sistema gestisce partite con buzzer realtime, media multimediali e classifica live.
 
 **Caratteristiche chiave:**
 - 100% locale (stessa rete Wi-Fi)

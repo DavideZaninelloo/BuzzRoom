@@ -1,4 +1,4 @@
-# 🐛 Bug Fixes - Manuel Games
+# 🐛 Bug Fixes - BuzzRoom
 
 ## Summary
 
@@ -92,7 +92,7 @@ Identificati e risolti **6 bug critici** che impedivano il corretto funzionament
 
 **Soluzione:**
 - Aggiornato title e description con informazioni del gioco
-- "Quiz Game - Realtime Quiz per Famiglia e Amici"
+- "BuzzRoom — Quiz realtime per famiglia e amici"
 - Descrizione completa con features
 
 **File modificati:**

@@ -11,29 +11,43 @@ export default function Home() {
 
       <div className="text-center max-w-3xl w-full animate-fade-in relative z-10">
         <div className="inline-block mb-4 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-muted-foreground tracking-wide uppercase">
-          Early Access
+          Open Source · MIT
         </div>
 
         <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight mb-6 leading-tight">
           <span className="bg-clip-text text-transparent bg-gradient-to-r from-primary via-accent to-secondary">
-            Quiz Game
+            BuzzRoom
           </span>
           <br />
-          <span className="text-foreground">Realtime.</span>
+          <span className="text-foreground">Quiz realtime.</span>
         </h1>
 
         <p className="text-xl text-muted-foreground mb-12 max-w-2xl mx-auto leading-relaxed">
           La piattaforma definitiva per quiz serali. Collega i telefoni, avvia la partita e sfida i tuoi amici in tempo reale.
         </p>
 
-        <div className="flex flex-col sm:flex-row gap-4 justify-center mb-16">
+        <div className="flex flex-col sm:flex-row gap-4 justify-center mb-8">
           <Link href="/admin" className="btn btn-primary text-lg px-8 py-4 shadow-lg shadow-primary/20">
             🎯 Gestisci Partite
           </Link>
           <Link href="/play" className="btn btn-outline text-lg px-8 py-4 bg-background/50 backdrop-blur-sm">
             🎮 Entra come Giocatore
           </Link>
+          <Link href="/screen" className="btn btn-outline text-lg px-8 py-4 bg-background/50 backdrop-blur-sm">
+            📺 Apri Big Screen
+          </Link>
         </div>
+
+        <p className="text-center text-sm text-muted-foreground mb-16">
+          <a
+            href="https://github.com/DavideZaninelloo/Manuel_Games"
+            className="underline underline-offset-4 hover:text-foreground transition-colors"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub — clone, gioca, contribuisci
+          </a>
+        </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
           <div className="card glass hover:bg-white/5 transition-colors">

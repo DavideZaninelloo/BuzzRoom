@@ -71,7 +71,7 @@ app.prepare().then(async () => {
         const localIP = getLocalIP();
         console.log(`
 ╔══════════════════════════════════════════════════════════╗
-║            🎮 Realtime Quiz Game Server 🎮               ║
+║            🎮 BuzzRoom — Realtime Quiz Server 🎮         ║
 ╠══════════════════════════════════════════════════════════╣
 ║                                                          ║
 ║  Local:    http://localhost:${port}                        ║

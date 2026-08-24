@@ -20,7 +20,7 @@ export default function PlayIndex() {
                 {/* Header */}
                 <div className="text-center mb-10">
                     <div className="text-6xl mb-4 drop-shadow-[0_0_15px_rgba(99,102,241,0.5)]">🎮</div>
-                    <h1 className="text-4xl font-black tracking-tight mb-2">Quiz Game</h1>
+                    <h1 className="text-4xl font-black tracking-tight mb-2">BuzzRoom</h1>
                     <p className="text-muted-foreground text-lg">Entra in partita</p>
                 </div>
 

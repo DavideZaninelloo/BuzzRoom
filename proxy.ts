@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isValidAdminToken } from "./lib/adminToken";
 
 export function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
@@ -20,12 +21,12 @@ export function proxy(request: NextRequest) {
         return NextResponse.next();
     }
 
-    // Check for admin session cookie
-    const hasSession = request.cookies.has("admin_session");
+    const adminToken = request.cookies.get("admin_session")?.value;
+    const isAdmin = isValidAdminToken(adminToken);
 
     // Protect Admin Routes
     if (isAdminPath) {
-        if (!hasSession) {
+        if (!isAdmin) {
             const url = new URL("/admin/login", request.url);
             return NextResponse.redirect(url);
         }
@@ -35,7 +36,7 @@ export function proxy(request: NextRequest) {
     // Allow GET because Player/Screen views need to fetch game data
     if (isApiWritePath) {
         if (
-            !hasSession &&
+            !isAdmin &&
             (request.method === "POST" || request.method === "PUT" || request.method === "DELETE")
         ) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
