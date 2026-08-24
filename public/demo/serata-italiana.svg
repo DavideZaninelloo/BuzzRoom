@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e1b4b"/>
+      <stop offset="100%" style="stop-color:#312e81"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#fbbf24"/>
+      <stop offset="100%" style="stop-color:#f97316"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <circle cx="960" cy="380" r="120" fill="url(#sun)" opacity="0.9"/>
+  <rect x="0" y="720" width="1920" height="360" fill="#0f172a"/>
+  <path d="M0 720 L320 620 L640 700 L960 580 L1280 680 L1600 600 L1920 720 L1920 1080 L0 1080 Z" fill="#1e293b"/>
+  <ellipse cx="480" cy="800" rx="200" ry="40" fill="#334155" opacity="0.5"/>
+  <ellipse cx="1400" cy="820" rx="280" ry="50" fill="#334155" opacity="0.5"/>
+  <text x="960" y="480" text-anchor="middle" font-family="system-ui, sans-serif" font-size="72" font-weight="800" fill="white">Serata Italiana</text>
+  <text x="960" y="560" text-anchor="middle" font-family="system-ui, sans-serif" font-size="36" fill="#94a3b8">Manuel Games  Demo Slide</text>
+  <g transform="translate(860, 600)">
+    <rect x="0" y="0" width="80" height="50" fill="#009246"/>
+    <rect x="80" y="0" width="80" height="50" fill="white"/>
+    <rect x="160" y="0" width="80" height="50" fill="#ce2b37"/>
+  </g>
+</svg>

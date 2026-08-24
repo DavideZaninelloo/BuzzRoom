@@ -1,72 +1,115 @@
-# Case Study: Manuel Games - Realtime Quiz Platform
+# Case Study: Manuel Games — Realtime Quiz Platform
 
-## 🎯 Project Overview
-**Manuel Games** is a bespoke, real-time multiplayer quiz platform designed to bring the excitement of TV game shows into the living room. It replaces traditional board games or pen-and-paper quizzes with a digital experience where players use their smartphones as controllers and the game is displayed on a main screen (TV/Projector).
+> Portfolio-ready technical overview. Repo: [github.com/DavideZaninelloo/Manuel_Games](https://github.com/DavideZaninelloo/Manuel_Games) · License: MIT
 
-### Key Features
-- **Real-time Buzzer System**: Millisecond-precision buzzers for "fastest finger first" rounds.
-- **Multiple Round Types**: 
-    - 🚨 **Buzzer/Speed**: First to buzz gets to answer.
-    - 🔠 **Multiple Choice**: Everyone answers simultaneously.
-    - ✅ **True/False**: Rapid-fire binary choices.
-    - 🎤 **List Guessing**: Verbal interaction with Master validation.
-- **Admin Dashboard**: Full control panel to manage rounds, score, teams, and game flow.
-- **Big Screen Experience**: Dedicated view for the TV with animations, leaderboards, and QR code joining.
-- **Mobile Controller**: Responsive UI for players without login friction.
+## Project overview
 
-## 🏗️ Technical Architecture
+**Manuel Games** is a real-time multiplayer quiz platform that brings TV game-show energy into the living room. Players use smartphones as controllers; a TV or projector shows questions, media, and live leaderboards. Everything runs **100% on the local network** — no cloud, no accounts for players.
 
-### Tech Stack
-- **Framework**: [Next.js 15](https://nextjs.org/) (App Router)
-- **Language**: TypeScript
-- **Real-time Engine**: [Socket.io](https://socket.io/) (Custom Server)
-- **Styling**: Tailwind CSS
-- **State Management**: React `useReducer` + Custom Hooks + Server Memory Store
-- **Persistence**: LowDB (JSON file-based database for session recovery)
+### Roles
 
-### Architecture Decisions
-1.  **Custom Node Server**: Standard Next.js serverless functions don't support long-lived WebSocket connections. We implemented a custom server setup (`server.ts`) that initializes Socket.io alongside the Next.js handler.
-2.  **In-Memory Store with Persistence**: Game state is held in memory for speed (crucial for buzzers) but backed up to disk asynchronously to survive server restarts/crashes.
-3.  **Event-Driven Communication**: The client and server communicate via specific events (`BUZZ`, `SUBMIT_ANSWER`, `ROOM_STATE`) ensuring decoupled and reactive UI updates.
+| Role | Device | Responsibility |
+|------|--------|----------------|
+| **Master** | Desktop | Create quizzes, start rooms, score answers, drive game flow |
+| **Screen** | TV / projector | Questions, buzzer state, QR join, animations, sounds |
+| **Player** | Mobile | Buzzer, multiple choice, team join — one phone per team |
 
-## 🧩 Challenges & Solutions
+### Round types (6)
 
-### 1. The Race Condition Problem (Buzzers)
-**Challenge**: In a network-based buzzer system, network latency impacts fairness. A player with a faster connection might register a "buzz" before someone who pressed the button physically earlier.
-**Solution**: 
-- Implemented **Server-side timestamp validation**.
-- Clients send a timestamp with their buzz.
-- The server compares timestamps but also enforces a "first to arrive within margin" policy to prevent cheating with fake timestamps.
-- **Status**: ✅ Solved. System feels fair and responsive.
+1. **Buzzer** — first-to-press wins the right to answer verbally
+2. **Multiple choice** — simultaneous answers from all players
+3. **True/False** — fast binary rounds with optional timer
+4. **List guessing** — guess items from a hidden list (e.g. “top pizza toppings”)
+5. **Clue reveal** — clues revealed one-by-one; points decrease per clue
+6. **Image slide** — fullscreen visual interlude (no scoring)
 
-### 2. State Persistence on Restart
-**Challenge**: Updating the server code (or a crash) would wipe all active game rooms, disconnecting players and losing scores.
-**Solution**:
-- Implemented `lib/storage.ts` using `lowdb`.
-- State is saved to `data/db.json` on critical events (score change, round end).
-- On server startup, rooms are re-hydrated from disk.
-- **Status**: ✅ Solved. Games persist across restarts.
+## Tech stack
 
-### 3. Duplicate Answers in Multiplayer
-**Challenge**: In Multiple Choice rounds, rapid clicking or network glitches could send multiple answers for the same player, messing up scoring logic.
-**Solution**:
-- **Server**: Track `answeredPlayers` Set per round to reject subsequent requests.
-- **Client**: Optimistic UI updates (disable buttons immediately) + Rejection handling.
-- **Status**: ✅ Solved. Strict one-answer-per-player enforcement.
+| Layer | Choice | Why |
+|-------|--------|-----|
+| Framework | Next.js 16 (App Router) | UI + API routes in one codebase |
+| Runtime | Custom Node server (`server.ts`) | Socket.io needs long-lived WebSocket |
+| Realtime | Socket.io 4.8 | Mature rooms/broadcast, LAN-friendly |
+| Language | TypeScript (strict) | Shared types between client and server |
+| Styling | Tailwind CSS 4 | Fast iteration, mobile-first layouts |
+| Persistence | LowDB (JSON) | Zero setup; games survive restarts |
 
-### 4. Admin Security
-**Challenge**: The admin dashboard controls the entire game flow and was initially exposed.
-**Solution**:
-- Implemented Proxy (`proxy.ts`, ex-middleware) for route protection.
-- Simple cookie-based authentication for the Master.
-- **Status**: ✅ Solved. Secured critical routes.
+## Architecture
 
-## 🚀 Future Roadmap
-- [ ] **Music Engine**: Add background music that reacts to game state (tension during questions, fanfare for winners).
-- [ ] **Question Bank**: Database of pre-made questions imported from OpenTriviaDB.
-- [ ] **Team Avatars**: Allow teams to upload or generate avatars.
-- [ ] **Spectator Mode**: View for people watching from home via Twitch/Stream.
+```
+┌─────────────┐     WebSocket      ┌──────────────────────────────┐
+│  Player UI  │◄──────────────────►│  server.ts                   │
+│  Screen UI  │                    │  ├── Next.js (HTTP)          │
+│  Admin UI   │                    │  └── Socket.io (realtime)    │
+└─────────────┘                    │         │                    │
+                                   │    lib/store.ts (memory)     │
+                                   │    lib/storage.ts (JSON)     │
+                                   └──────────────────────────────┘
+```
+
+**Server authority:** clients emit intents (`BUZZ`, `SUBMIT_ANSWER`); the server validates, updates in-memory state, and broadcasts `ROOM_STATE`. No client-side “I won the buzzer” logic.
+
+**Dual state:** hot path in `Map<roomId, Room>`; async writes to `data/games.json` for games and active rooms.
+
+## Challenges & solutions
+
+### 1. Buzzer race conditions
+
+**Problem:** Network latency makes “first press” unfair if handled client-side.
+
+**Solution:** Server records `winnerTimestamp` on first valid `BUZZ`; locked teams and `allowRetry` after wrong answers. Documented in `BUG_FIXES.md`.
+
+### 2. State loss on server restart
+
+**Problem:** In-memory rooms vanish on crash or deploy.
+
+**Solution:** `lib/storage.ts` persists rooms + games; `store.loadRoomsFromStorage()` on boot.
+
+### 3. Duplicate answers (MC / TF)
+
+**Problem:** Double-tap or retries could submit twice.
+
+**Solution:** Server `answeredPlayers` set per round; client disables UI optimistically.
+
+### 4. Admin security
+
+**Problem:** Open admin would let anyone control live games.
+
+**Solution:** HMAC-signed `admin_session` cookie (`lib/adminToken.ts`), `requireAdmin()` on write APIs, socket admin-event gating, `proxy.ts` route protection.
+
+### 5. Socket reconnect loops
+
+**Problem:** `useEffect` dependency bugs caused infinite reconnects.
+
+**Solution:** Stable `useCallback` handlers, refs for polling — see `BUG_FIXES.md` and `lib/useSocket.ts`.
+
+## What I’d highlight on a portfolio
+
+- **End-to-end product:** not a toy demo — lobby, 6 round types, media upload, QR join, sounds on screen
+- **Realtime systems:** event design, server authority, reconnect handling
+- **UX constraints:** player view is `100vh` no-scroll; TV view readable at distance
+- **Production hygiene:** signed sessions, upload MIME checks, CI (lint + tsc + build), open-source LICENSE
+
+## Try it locally (2 minutes)
+
+```bash
+git clone https://github.com/DavideZaninelloo/Manuel_Games.git
+cd Manuel_Games && npm install
+cp .env.example .env.local   # set ADMIN_PASSWORD
+npm run dev
+```
+
+1. Open `/admin` → login → use demo quiz “Serata Italiana”
+2. Start a room → open `/screen` with room code on TV
+3. Open `/play` on phone (same Wi‑Fi, use LAN IP from terminal)
+
+## Future ideas (not in scope today)
+
+- Background music tied to game state
+- Question bank import (OpenTriviaDB)
+- Team avatars
+- Spectator / stream overlay mode
 
 ---
 
-*This document is auto-generated and serves as a living record of the project's development lifecycle.*
+*Living document — aligned with release v1.0.0 (open source, August 2026).*

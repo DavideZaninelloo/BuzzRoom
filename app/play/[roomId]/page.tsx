@@ -54,10 +54,12 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             try {
                 const savedSession = localStorage.getItem(`team_${roomId}`);
                 if (savedSession) {
-                    const session = JSON.parse(savedSession) as { teamId: string };
-                    // Non conosciamo ancora i dettagli della squadra: li ricaveremo da ROOM_STATE
-                    setMyTeam(prev => prev ?? null);
-                    setStep("playing");
+                    const { teamId } = JSON.parse(savedSession) as { teamId: string };
+                    if (teamId) {
+                        // Team details are restored from ROOM_STATE after reconnect
+                        setMyTeam(prev => prev ?? null);
+                        setStep("playing");
+                    }
                 }
             } catch {
                 // Ignore localStorage errors
@@ -341,7 +343,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             if (immediateId) clearTimeout(immediateId);
             if (openId) clearTimeout(openId);
         };
-    }, [room?.answersOpenAt, room?.status, currentRound?.type]);
+    }, [room, currentRound, room?.answersOpenAt, room?.status, currentRound?.type]);
 
     // Auto-join/reconnect when socket connects — must join room to receive ROUND_START / ROOM_STATE
     useEffect(() => {

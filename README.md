@@ -1,129 +1,111 @@
 # Manuel Games
 
-Piattaforma quiz multiplayer in tempo reale: un host controlla la partita, i giocatori usano il telefono come controller, il tutto sincronizzato su uno schermo principale.
+Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un host gestisce la partita dal PC, i giocatori usano il telefono come controller, e una TV o proiettore mostra domande, media e classifica — tutto sulla stessa rete Wi‑Fi, senza cloud.
 
-**Stack**: Next.js, Socket.io, Tailwind, LowDB
+**Stack:** Next.js 16 · Socket.io · TypeScript · Tailwind CSS · LowDB
 
-## Requisiti (PC nuovo, senza niente installato)
+[![CI](https://github.com/DavideZaninelloo/Manuel_Games/actions/workflows/ci.yml/badge.svg)](https://github.com/DavideZaninelloo/Manuel_Games/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-1. **Node.js LTS (18+ o 20+)** con npm incluso.
-   - Scarica l'installer ufficiale oppure usa il package manager del tuo sistema.
-2. **Git** (solo se vuoi clonare la repo via terminale).
-3. **Rete Wi‑Fi condivisa**: PC + telefoni devono stare sulla stessa rete per giocare insieme.
+## Cosa puoi fare
 
-Link utili:
-- [Node.js](https://nodejs.org/)
-- [Git](https://git-scm.com/)
+| Ruolo | URL | Descrizione |
+|-------|-----|-------------|
+| **Landing** | `/` | Introduzione al progetto |
+| **Admin** | `/admin` | Crea quiz, avvia stanze, controlla il live |
+| **Big Screen** | `/screen` | Vista TV/proiettore (domande, QR, leaderboard) |
+| **Player** | `/play` | Controller mobile con buzzer |
 
-## Installazione guidata per sistema operativo
+### 6 tipi di round
 
-**Windows 10/11**
-1. Installa Node.js LTS dal sito ufficiale (include npm).
-2. Installa Git dal sito ufficiale (opzionale, solo se vuoi clonare).
-3. Verifica da PowerShell:
-   ```powershell
-   node -v
-   npm -v
-   git --version
-   ```
+- **Buzzer** — chi preme prima risponde a voce
+- **Multiple choice** — tutti rispondono dal telefono
+- **Vero/Falso** — risposta rapida
+- **List guessing** — indovina voci da una lista (es. top 10)
+- **Clue reveal** — indizi rivelati uno alla volta
+- **Image slide** — intermezzo visivo fullscreen
 
-**macOS**
-1. Installa Homebrew (se non ce l'hai):
-   ```bash
-   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-   ```
-2. Installa Node.js e Git:
-   ```bash
-   brew install node git
-   ```
-3. Verifica:
-   ```bash
-   node -v
-   npm -v
-   git --version
-   ```
+## Architettura (in breve)
 
-**Linux (Ubuntu/Debian)**
-1. Installa Node.js 18+ con nvm (consigliato):
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
-   ```
-2. Riavvia il terminale e installa Node.js:
-   ```bash
-   nvm install 18
-   nvm use 18
-   ```
-3. Installa Git:
-   ```bash
-   sudo apt update
-   sudo apt install -y git
-   ```
-4. Verifica:
-   ```bash
-   node -v
-   npm -v
-   git --version
-   ```
+```
+server.ts          ← entry point (HTTP + Socket.io)
+├── Next.js App Router   → /admin, /play, /screen, /api/*
+└── lib/socket.ts          → stato di gioco autorità server
 
-## Ottenere il progetto
+lib/store.ts       → stato realtime in memoria (buzzer, punteggi)
+lib/storage.ts     → persistenza JSON (games + rooms)
+```
 
-Hai due opzioni:
+Il client **non** decide lo stato di gioco: tutti gli eventi (`BUZZ`, `SUBMIT_ANSWER`, …) passano al server, che valida e fa broadcast.
 
-1. **Clona la repo (consigliato)**
-   ```bash
-   git clone https://github.com/DavideZaninelloo/Manuel_Games.git
-   cd Manuel_Games
-   ```
+Per il case study tecnico completo (sfide, trade-off, bug risolti): vedi [`CASE_STUDY.md`](CASE_STUDY.md).
 
-2. **Hai già la cartella da un amico**
-   - Copia la cartella sul PC
-   - Apri il terminale nella cartella del progetto
+## Requisiti
 
-## Installazione dipendenze
+- **Node.js 18+** (consigliato 20 LTS) con npm
+- **Git** (se cloni la repo)
+- **Wi‑Fi condivisa** tra PC host, TV e telefoni
 
-Dentro la cartella del progetto:
+## Quick start
 
 ```bash
+git clone https://github.com/DavideZaninelloo/Manuel_Games.git
+cd Manuel_Games
 npm install
-```
 
-## Configurazione Admin (opzionale ma consigliata)
+cp .env.example .env.local
+# Modifica ADMIN_PASSWORD in .env.local
 
-Per usare la sezione admin serve una password. Crea un file `.env.local` nella root del progetto e aggiungi:
-
-```env
-ADMIN_PASSWORD=una_password_a_scelta
-```
-
-## Avvio in locale
-
-```bash
 npm run dev
 ```
 
-Poi apri nel browser del PC:
-- `http://localhost:3000` (landing)
-- `http://localhost:3000/screen` (schermo principale)
-- `http://localhost:3000/play` (controller giocatori)
-- `http://localhost:3000/admin` (admin, richiede password)
+Apri sul PC:
+
+- http://localhost:3000 — landing
+- http://localhost:3000/admin — dashboard (richiede password)
+- http://localhost:3000/screen — collega la TV
+- http://localhost:3000/play — controller giocatori
+
+Il server stampa l’**IP locale** nel terminale: usa quello sui telefoni (`http://IP:3000/play`).
+
+> **Importante:** usa `npm run dev`, non `next dev`. Il progetto ha un custom server con Socket.io integrato.
+
+## Configurazione
+
+| Variabile | Obbligatoria | Descrizione |
+|-----------|--------------|-------------|
+| `ADMIN_PASSWORD` | Consigliata | Password admin + firma HMAC dei cookie di sessione |
+| `PORT` | No | Porta HTTP (default `3000`) |
+
+Senza `ADMIN_PASSWORD` il login admin non funziona.
+
+## Demo quiz
+
+Al primo avvio viene creato `data/games.json` dal seed `data/games.example.json` — un quiz demo “Serata Italiana” con tutti i 6 tipi di round.
+
+## Comandi
+
+```bash
+npm run dev      # sviluppo (custom server + Socket.io)
+npm run build    # build produzione
+npm run start    # avvio produzione
+npm run lint     # ESLint
+```
 
 ## Giocare da telefono
 
-Assicurati che telefono e PC siano sulla **stessa Wi‑Fi**.
+1. PC e telefoni sulla **stessa Wi‑Fi**
+2. Avvia una stanza dall’admin live control
+3. Scansiona il QR sullo schermo TV oppure apri `http://IP-DEL-PC:3000/play` e inserisci il codice stanza
 
-Dal telefono apri:
-- `http://IP-DEL-PC:3000/play`
+## Deploy
 
-Esempio: `http://192.168.1.20:3000/play`
+Ideale per **LAN party** (stessa rete). Per hosting cloud serve un VPS con processo Node persistente (Railway, Fly.io, ecc.) — Vercel serverless **non** supporta WebSocket long-lived. Dettagli in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
-## Problemi comuni
+## Contribuire
 
-- **Porta 3000 occupata**: chiudi altri server o cambia la porta con `PORT=3001 npm run dev`.
-- **Il telefono non vede il PC**: controlla che siano sulla stessa rete e che il firewall non blocchi la porta 3000.
+Bug report e PR sono welcome. Leggi [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-## Comandi utili
+## License
 
-- `npm run dev` avvia il server di sviluppo
-- `npm run build` crea la build di produzione
-- `npm run start` avvia la build in produzione
-- `npm run lint` controlla lo stile del codice
+MIT — vedi [LICENSE](LICENSE).

@@ -1,7 +1,22 @@
 {
   "name": "manuel-games",
-  "version": "0.1.0",
-  "private": true,
+  "version": "1.0.0",
+  "description": "Realtime multiplayer quiz platform for local play — buzzer, TV screen, and mobile controllers on the same Wi-Fi.",
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DavideZaninelloo/Manuel_Games.git"
+  },
+  "keywords": [
+    "quiz",
+    "realtime",
+    "socket.io",
+    "nextjs",
+    "buzzer",
+    "multiplayer",
+    "game"
+  ],
   "scripts": {
     "dev": "ts-node --project tsconfig.server.json server.ts",
     "build": "next build",

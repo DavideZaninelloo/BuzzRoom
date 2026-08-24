@@ -68,6 +68,20 @@
             "Ha dipinto un celebre ritratto con un sorriso enigmatico"
           ],
           "pointsDecrement": 5
+        },
+        {
+          "id": "demo-round-6",
+          "type": "IMAGE_SLIDE",
+          "question": "",
+          "mediaUrl": "/demo/serata-italiana.svg",
+          "mediaType": "image",
+          "caption": "Buona serata a tutti! Preparatevi per il quiz…",
+          "points": 0,
+          "penalty": 0,
+          "allowRetry": false,
+          "options": [],
+          "correctAnswer": "",
+          "listAnswers": []
         }
       ]
     }
