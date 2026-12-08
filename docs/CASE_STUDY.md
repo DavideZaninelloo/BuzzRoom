@@ -49,7 +49,9 @@
 
 **Server authority:** clients emit intents (`BUZZ`, `SUBMIT_ANSWER`); the server validates, updates in-memory state, and broadcasts `ROOM_STATE`. No client-side “I won the buzzer” logic.
 
-**Dual state:** hot path in `Map<roomId, Room>`; async writes to `data/games.json` for games and active rooms.
+**Dual state:** hot path in `Map<roomId, Room>`; games and active rooms are also written to JSON files in `data/`.
+
+**Limits by design:** a single process on one computer, JSON files instead of a database, up to 20 teams per room, plain HTTP on a trusted home network. It is not built to scale out or to be exposed to the internet, and it has not been load tested.
 
 ## Challenges & solutions
 
@@ -69,7 +71,7 @@
 
 **Problem:** Double-tap or retries could submit twice.
 
-**Solution:** Server `answeredPlayers` set per round; client disables UI optimistically.
+**Solution:** Server keeps `answeredTeams` for the current round and ignores a second answer; the client disables the buttons right away.
 
 ### 4. Admin security
 
@@ -101,8 +103,7 @@
 ```bash
 git clone https://github.com/DavideZaninelloo/BuzzRoom.git
 cd BuzzRoom && npm install
-cp .env.example .env.local   # set ADMIN_PASSWORD
-npm run dev
+npm run party   # prints the LAN address and the host password
 ```
 
 1. Open `/admin` → login → use demo quiz “Serata Italiana”
@@ -118,4 +119,4 @@ npm run dev
 
 ---
 
-*Living document — BuzzRoom v1.0.0 (open source, August 2026).*
+*Living document — last updated December 2026 (v1.1.0).*
