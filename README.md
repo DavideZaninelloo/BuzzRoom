@@ -1,5 +1,7 @@
 # BuzzRoom
 
+> Open source party quiz for friends, played on your own Wi‑Fi: one computer hosts, the TV shows the questions, phones are the buzzers. No cloud, no accounts. (UI and docs are in Italian.)
+
 Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un host gestisce la partita dal PC, i giocatori usano il telefono come controller, e una TV o proiettore mostra domande, media e classifica — tutto sulla stessa rete Wi‑Fi, senza cloud.
 
 **Stack:** Next.js 16 · Socket.io · TypeScript · Tailwind CSS · LowDB
@@ -46,46 +48,52 @@ lib/storage.ts     → persistenza JSON (games + rooms)
 
 Il client **non** decide lo stato di gioco: tutti gli eventi (`BUZZ`, `SUBMIT_ANSWER`, …) passano al server, che valida e fa broadcast.
 
-Per il case study tecnico completo (sfide, trade-off, bug risolti): vedi [`CASE_STUDY.md`](CASE_STUDY.md).
+Per il case study tecnico completo (sfide, trade-off, bug risolti): vedi [`docs/CASE_STUDY.md`](docs/CASE_STUDY.md).
 
 ## Requisiti
 
-- **Node.js 20.9+** (richiesto da Next.js 16) con npm
-- **Git** (se cloni la repo)
-- **Wi‑Fi condivisa** tra PC host, TV e telefoni
+- **Node.js 22.12+** con npm
+- **Git** (oppure scarica lo ZIP da GitHub)
+- Computer, TV e telefoni sulla **stessa rete Wi‑Fi**
 
-## Quick start
+## Serata in 3 comandi
 
 ```bash
 git clone https://github.com/DavideZaninelloo/BuzzRoom.git
-cd BuzzRoom
-npm install
-
-cp .env.example .env.local
-# Modifica ADMIN_PASSWORD in .env.local
-
-npm run dev
 ```
 
-Apri sul PC:
+```bash
+cd BuzzRoom && npm install
+```
 
-- http://localhost:3000 — landing
-- http://localhost:3000/admin — dashboard (richiede password)
-- http://localhost:3000/screen — collega la TV
-- http://localhost:3000/play — controller giocatori
+```bash
+npm run party
+```
 
-Il server stampa l’**IP locale** nel terminale: usa quello sui telefoni (`http://IP:3000/play`).
+`npm run party` prepara il gioco e lo avvia. Nel terminale compaiono l'indirizzo di rete e la **password Master** della serata.
 
-> **Importante:** usa `npm run dev`, non `next dev`. Il progetto ha un custom server con Socket.io integrato.
+1. Sul computer apri `http://localhost:3000/admin`, inserisci la password e avvia una stanza
+2. Apri la vista TV (`/screen`) sul televisore o proiettore
+3. Gli amici scansionano il QR con il telefono, scelgono nome e colore della squadra e giocano
 
-## Configurazione
+Se i telefoni non si collegano: controlla che siano sulla stessa Wi‑Fi (non la rete ospiti) e che il firewall del computer permetta le connessioni a Node.
 
-| Variabile | Obbligatoria | Descrizione |
-|-----------|--------------|-------------|
-| `ADMIN_PASSWORD` | Consigliata | Password admin + firma HMAC dei cookie di sessione |
-| `PORT` | No | Porta HTTP (default `3000`) |
+## Configurazione (facoltativa)
 
-Senza `ADMIN_PASSWORD` il login admin non funziona.
+Per avere sempre la stessa password, copia `.env.example` in `.env.local` e compila `ADMIN_PASSWORD`.
+
+| Variabile | Descrizione |
+|-----------|-------------|
+| `ADMIN_PASSWORD` | Password Master. Se manca, ne viene creata una a ogni avvio |
+| `PORT` | Porta HTTP (default `3000`) |
+
+## Niente trucchi
+
+- Le risposte corrette non arrivano ai telefoni né alla TV prima di essere svelate
+- Ogni squadra è legata al suo telefono; se il telefono si scarica, un altro può riprenderla
+- Solo il Master (con password) può leggere i quiz e guidare la partita
+
+BuzzRoom è pensato per una rete di casa fidata: viaggia in HTTP semplice, **non esporlo su internet**.
 
 ## Demo quiz
 
@@ -94,21 +102,14 @@ Al primo avvio viene creato `data/games.json` dal seed `data/games.example.json`
 ## Comandi
 
 ```bash
+npm run party    # build + avvio, per giocare
+npm run start    # avvio di una build già pronta
 npm run dev      # sviluppo (custom server + Socket.io)
-npm run build    # build produzione
-npm run start    # avvio produzione
+npm test         # test
 npm run lint     # ESLint
 ```
 
-## Giocare da telefono
-
-1. PC e telefoni sulla **stessa Wi‑Fi**
-2. Avvia una stanza dall’admin live control
-3. Scansiona il QR sullo schermo TV oppure apri `http://IP-DEL-PC:3000/play` e inserisci il codice stanza
-
-## Deploy
-
-Ideale per **LAN party** (stessa rete). Per hosting cloud serve un VPS con processo Node persistente (Railway, Fly.io, ecc.) — Vercel serverless **non** supporta WebSocket long-lived. Dettagli in [`DEPLOYMENT.md`](DEPLOYMENT.md).
+> Usa sempre questi script, non `next dev`: il progetto ha un server custom con Socket.io.
 
 ## Contribuire
 
