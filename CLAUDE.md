@@ -180,7 +180,7 @@ Il pulsante BUZZ ha questi stati visivi:
 ### Core Backend
 
 - **`server.ts`** → Entry point con HTTP + Socket.io
-- **`lib/socket.ts`** → Tutti gli event handler Socket.io
+- **`lib/socket/`** → Event handler Socket.io (`index` autenticazione, `teamHandlers`, `roundHandlers`, `scoringHandlers`, `broadcast`)
 - **`lib/store.ts`** → In-memory game state
 - **`lib/storage.ts`** → Persistenza JSON (lowdb)
 - **`lib/network.ts`** → Utility per rilevare IP locale
@@ -351,7 +351,7 @@ docs/changelogs/
 
 Quando aggiungi nuove feature:
 
-1. **Nuovi eventi Socket.io**: aggiungi in `lib/socket.ts` E documenta in `types/game.ts`
+1. **Nuovi eventi Socket.io**: aggiungi nel modulo adatto di `lib/socket/` E documenta in `types/game.ts`
 2. **Nuovi stati Room**: aggiorna type `RoomStatus` e gestisci transizioni
 3. **Nuovi tipi Round**: aggiungi in `RoundType` union type
 4. **Media types**: espandi `mediaType` union type e aggiorna MediaPlayer

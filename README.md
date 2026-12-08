@@ -1,6 +1,16 @@
 # BuzzRoom
 
-> Open source party quiz for friends, played on your own Wi‑Fi: one computer hosts, the TV shows the questions, phones are the buzzers. No cloud, no accounts. (UI and docs are in Italian.)
+> Open source party quiz for friends, played on your own Wi‑Fi: one computer hosts, the TV shows the questions, phones are the buzzers. No cloud, no accounts.
+
+## In English
+
+BuzzRoom is a self-hosted, real-time quiz game for a living room. The game UI and the rest of this page are in Italian.
+
+- **Run it:** Node.js 22.12+, then `npm install` and `npm run party`. The terminal prints the LAN address and the host password.
+- **Play it:** the host opens `/admin`, the TV opens `/screen`, each team joins from a phone at `/play`.
+- **How it works:** a custom Node server runs Next.js and Socket.io together. The server owns the game state, correct answers never reach phones before the reveal, and each team is bound to one phone.
+- **Limits by design:** one process, JSON files for storage, trusted home network only. Do not expose it to the internet.
+- **Read more:** [technical case study](docs/CASE_STUDY.md) (English) · [contributing](CONTRIBUTING.md)
 
 Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un host gestisce la partita dal PC, i giocatori usano il telefono come controller, e una TV o proiettore mostra domande, media e classifica — tutto sulla stessa rete Wi‑Fi, senza cloud.
 
@@ -40,7 +50,7 @@ Altri: `admin-dashboard`, `admin-game-editor`, `screen-lobby`, `player-join-team
 ```
 server.ts          ← entry point (HTTP + Socket.io)
 ├── Next.js App Router   → /admin, /play, /screen, /api/*
-└── lib/socket.ts          → stato di gioco autorità server
+└── lib/socket/            → eventi di gioco, il server ha l'autorità
 
 lib/store.ts       → stato realtime in memoria (buzzer, punteggi)
 lib/storage.ts     → persistenza JSON (games + rooms)
