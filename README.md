@@ -78,6 +78,20 @@ npm run party
 
 Se i telefoni non si collegano: controlla che siano sulla stessa Wi‑Fi (non la rete ospiti) e che il firewall del computer permetta le connessioni a Node.
 
+## Se la porta 3000 è occupata
+
+Altri programmi possono usare già la porta 3000: il server non parte, oppure `http://localhost:3000/admin` mostra qualcos'altro. Avvia il gioco su un'altra porta e usa quella in tutti gli indirizzi:
+
+```bash
+PORT=3001 npm run party
+```
+
+Su Windows (PowerShell):
+
+```powershell
+$env:PORT=3001; npm run party
+```
+
 ## Configurazione (facoltativa)
 
 Per avere sempre la stessa password, copia `.env.example` in `.env.local` e compila `ADMIN_PASSWORD`.
@@ -85,7 +99,7 @@ Per avere sempre la stessa password, copia `.env.example` in `.env.local` e comp
 | Variabile | Descrizione |
 |-----------|-------------|
 | `ADMIN_PASSWORD` | Password Master. Se manca, ne viene creata una a ogni avvio |
-| `PORT` | Porta HTTP (default `3000`) |
+| `PORT` | Porta HTTP (default `3000`). Va impostata dal terminale, non da `.env.local` |
 
 ## Niente trucchi
 
