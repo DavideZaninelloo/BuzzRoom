@@ -1,6 +1,7 @@
 "use client";
 
 import { Team } from "@/types/game";
+import { teamStyle } from "@/lib/teamColors";
 
 interface ScoreboardProps {
     teams: Team[];
@@ -9,92 +10,38 @@ interface ScoreboardProps {
 }
 
 export default function Scoreboard({ teams, highlightTeamId, compact = false }: ScoreboardProps) {
-    // Sort teams by score (descending)
-    const sortedTeams = [...teams].sort((a, b) => b.score - a.score);
+    const sorted = [...teams].sort((a, b) => b.score - a.score);
 
     if (compact) {
-        // Compact View (for mobile players)
         return (
-            <div className="flex gap-2 pb-2 overflow-x-auto no-scrollbar snap-x">
-                {sortedTeams.map((team) => (
-                    <div
-                        key={team.id}
-                        className={`
-              flex-shrink-0 snap-center min-w-[120px] p-3 rounded-xl border bg-card/50 backdrop-blur-sm
-              flex flex-col items-center justify-center gap-1 transition-all duration-300
-              ${team.id === highlightTeamId
-                                ? "border-primary ring-1 ring-primary/50 shadow-[0_0_15px_rgba(99,102,241,0.3)] bg-primary/10 scale-105"
-                                : "border-border/50 opacity-80"}
-            `}
-                    >
-                        <div
-                            className="w-8 h-1 rounded-full mb-1"
-                            style={{ backgroundColor: team.color }}
-                        />
-                        <span className="font-bold text-sm truncate max-w-full px-1">{team.name}</span>
-                        <span className="font-mono text-xl font-bold tracking-tight">{team.score}</span>
-                    </div>
+            <ul className="no-scrollbar flex gap-4 overflow-x-auto rounded-xl bg-background px-4 py-2 text-foreground">
+                {sorted.map((team) => (
+                    <li key={team.id} className={`flex shrink-0 items-center gap-2 text-sm ${team.id === highlightTeamId ? "font-extrabold" : "text-muted"}`}>
+                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: team.color }} />
+                        <span className="max-w-[9rem] truncate">{team.name}</span>
+                        <span className="tabular-nums">{team.score}</span>
+                    </li>
                 ))}
-            </div>
+            </ul>
         );
     }
 
-    // Full View (for big screen / sidebar)
     return (
-        <div className="scoreboard flex flex-col gap-2">
-            {sortedTeams.map((team, index) => (
-                <div
-                    key={team.id}
-                    className={`
-            scoreboard-item animate-fade-in relative overflow-hidden group
-            ${team.id === highlightTeamId ? "highlight shadow-lg z-10 scale-[1.02]" : "hover:border-white/10"}
-          `}
-                    style={{
-                        animationDelay: `${index * 50}ms`,
-                        borderColor: team.id === highlightTeamId ? team.color : undefined
-                    }}
-                >
-                    {/* Background Highlight for active team */}
-                    {team.id === highlightTeamId && (
-                        <div
-                            className="absolute inset-0 opacity-10 pointer-events-none"
-                            style={{ backgroundColor: team.color }}
-                        />
-                    )}
-
-                    <div className="flex items-center gap-4 relative z-10">
-                        {/* Rank Badge */}
-                        <div className={`
-              w-8 h-8 flex items-center justify-center rounded-full font-bold text-sm
-              ${index === 0 ? "bg-yellow-500/20 text-yellow-500 ring-1 ring-yellow-500/50" :
-                                index === 1 ? "bg-slate-400/20 text-slate-400 ring-1 ring-slate-400/50" :
-                                    index === 2 ? "bg-orange-700/20 text-orange-600 ring-1 ring-orange-700/50" :
-                                        "bg-white/5 text-muted-foreground"}
-            `}>
-                            {index + 1}
-                        </div>
-
-                        {/* Team Info */}
-                        <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-0.5">
-                                <div
-                                    className="w-2 h-2 rounded-full shadow-[0_0_8px_currentColor]"
-                                    style={{ color: team.color, backgroundColor: team.color }}
-                                />
-                                <h3 className="font-bold text-lg leading-none truncate">{team.name}</h3>
-                            </div>
-                        </div>
-
-                        {/* Score */}
-                        <div
-                            className="font-mono font-black text-2xl tracking-tighter"
-                            style={{ color: team.id === highlightTeamId ? team.color : 'var(--foreground)' }}
-                        >
-                            {team.score}
-                        </div>
-                    </div>
-                </div>
-            ))}
-        </div>
+        <ol className="flex flex-col gap-2 text-left">
+            {sorted.map((team, index) => {
+                const active = team.id === highlightTeamId;
+                return (
+                    <li
+                        key={team.id}
+                        style={teamStyle(team.color)}
+                        className={`flex items-center gap-3 rounded-xl bg-(--team) px-4 py-3 text-(--ink) animate-fade-in ${active ? "ring-4 ring-foreground" : ""} ${highlightTeamId && !active ? "opacity-50" : ""}`}
+                    >
+                        <span className="w-5 text-lg font-bold tabular-nums">{index + 1}</span>
+                        <span className="min-w-0 flex-1 truncate text-xl font-extrabold">{team.name}</span>
+                        <span className="text-2xl font-extrabold tabular-nums">{team.score}</span>
+                    </li>
+                );
+            })}
+        </ol>
     );
 }

@@ -35,40 +35,19 @@ export default function LoginPage() {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-background p-4">
-            <div className="card glass w-full max-w-md p-8 animate-fade-in">
-                <div className="text-center mb-8">
-                    <h1 className="text-3xl font-bold mb-2">Admin Access</h1>
-                    <p className="text-muted-foreground">Inserisci la password per gestire le partite</p>
-                </div>
-
-                <form onSubmit={handleLogin} className="space-y-4">
-                    <div>
-                        <input
-                            type="password"
-                            placeholder="Password..."
-                            className="input bg-black/20 text-center text-lg"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            autoFocus
-                        />
-                    </div>
-
-                    {error && (
-                        <div className="text-danger text-center text-sm font-medium bg-danger/10 p-2 rounded">
-                            {error}
-                        </div>
-                    )}
-
-                    <button
-                        type="submit"
-                        disabled={loading || !password}
-                        className="btn btn-primary w-full shadow-lg shadow-primary/20"
-                    >
-                        {loading ? "Verifica..." : "Entra"}
-                    </button>
-                </form>
-            </div>
-        </div>
+        <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 p-6">
+            <h1 className="text-5xl font-extrabold">Regia</h1>
+            <p className="text-muted">La password è scritta nel terminale dove hai avviato BuzzRoom.</p>
+            <form onSubmit={handleLogin} className="flex flex-col gap-4">
+                <label className="flex flex-col gap-2 font-bold">
+                    Password
+                    <input type="password" className="input text-lg" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
+                </label>
+                {error && <p role="alert" className="font-bold text-danger">{error}</p>}
+                <button type="submit" disabled={loading || !password} className="btn btn-primary h-14">
+                    {loading ? "Verifico…" : "Entra"}
+                </button>
+            </form>
+        </main>
     );
 }

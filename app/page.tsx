@@ -1,84 +1,38 @@
 import Link from "next/link";
+import { inkFor, TEAM_PALETTE } from "@/lib/teamColors";
+
+const ENTRIES = [
+    { href: "/admin", title: "Faccio il Master", detail: "Prepari il quiz e guidi la serata dal computer.", color: TEAM_PALETTE[0].value },
+    { href: "/screen", title: "Sono la TV", detail: "Domande, classifica e QR per entrare.", color: TEAM_PALETTE[1].value },
+    { href: "/play", title: "Gioco", detail: "Il telefono diventa il buzzer della tua squadra.", color: TEAM_PALETTE[3].value },
+];
 
 export default function Home() {
-  return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6 relative overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-900/20 via-background to-background">
-      {/* Background decoration */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/10 rounded-full blur-[100px]" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-accent/10 rounded-full blur-[100px]" />
-      </div>
+    return (
+        <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center gap-10 p-6">
+            <header>
+                <h1 className="text-[clamp(3.5rem,13vw,9rem)] font-extrabold leading-none tracking-tighter">BuzzRoom</h1>
+                <p className="mt-4 max-w-xl text-2xl text-muted">Il quiz da salotto sulla tua Wi‑Fi. Chi preme per primo si prende lo schermo.</p>
+            </header>
 
-      <div className="text-center max-w-3xl w-full animate-fade-in relative z-10">
-        <div className="inline-block mb-4 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-medium text-muted-foreground tracking-wide uppercase">
-          Open Source · MIT
-        </div>
+            <nav className="grid gap-4 md:grid-cols-3">
+                {ENTRIES.map((entry) => (
+                    <Link
+                        key={entry.href}
+                        href={entry.href}
+                        style={{ backgroundColor: entry.color, color: inkFor(entry.color) }}
+                        className="flex min-h-40 flex-col justify-between gap-4 rounded-3xl p-6 transition-transform hover:-translate-y-1"
+                    >
+                        <span className="text-3xl font-extrabold leading-tight">{entry.title}</span>
+                        <span className="font-medium">{entry.detail}</span>
+                    </Link>
+                ))}
+            </nav>
 
-        <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight mb-6 leading-tight">
-          <span className="bg-clip-text text-transparent bg-gradient-to-r from-primary via-accent to-secondary">
-            BuzzRoom
-          </span>
-          <br />
-          <span className="text-foreground">Quiz realtime.</span>
-        </h1>
-
-        <p className="text-xl text-muted-foreground mb-12 max-w-2xl mx-auto leading-relaxed">
-          La piattaforma definitiva per quiz serali. Collega i telefoni, avvia la partita e sfida i tuoi amici in tempo reale.
-        </p>
-
-        <div className="flex flex-col sm:flex-row gap-4 justify-center mb-8">
-          <Link href="/admin" className="btn btn-primary text-lg px-8 py-4 shadow-lg shadow-primary/20">
-            🎯 Gestisci Partite
-          </Link>
-          <Link href="/play" className="btn btn-outline text-lg px-8 py-4 bg-background/50 backdrop-blur-sm">
-            🎮 Entra come Giocatore
-          </Link>
-          <Link href="/screen" className="btn btn-outline text-lg px-8 py-4 bg-background/50 backdrop-blur-sm">
-            📺 Apri Big Screen
-          </Link>
-        </div>
-
-        <p className="text-center text-sm text-muted-foreground mb-16">
-          <a
-            href="https://github.com/DavideZaninelloo/BuzzRoom"
-            className="underline underline-offset-4 hover:text-foreground transition-colors"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub — clone, gioca, contribuisci
-          </a>
-        </p>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
-          <div className="card glass hover:bg-white/5 transition-colors">
-            <div className="text-3xl mb-4 p-3 bg-primary/10 rounded-lg w-fit text-primary">🎛️</div>
-            <h3 className="font-bold text-lg mb-2">Master Dashboard</h3>
-            <p className="text-muted-foreground text-sm leading-relaxed">
-              Crea partite, configura round con domande e media, gestisci il gioco in tempo reale con controllo totale.
-            </p>
-          </div>
-          <div className="card glass hover:bg-white/5 transition-colors">
-            <div className="text-3xl mb-4 p-3 bg-accent/10 rounded-lg w-fit text-accent">📱</div>
-            <h3 className="font-bold text-lg mb-2">Mobile First</h3>
-            <p className="text-muted-foreground text-sm leading-relaxed">
-              Buzzer ultra-rapido direttamente sul telefono dei giocatori. Nessuna app da installare, basta un QR code.
-            </p>
-          </div>
-          <div className="card glass hover:bg-white/5 transition-colors">
-            <div className="text-3xl mb-4 p-3 bg-secondary/10 rounded-lg w-fit text-secondary">📺</div>
-            <h3 className="font-bold text-lg mb-2">Big Screen</h3>
-            <p className="text-muted-foreground text-sm leading-relaxed">
-              Vista dedicata per TV o proiettore che mostra domande, media e calssifiche spettacolari.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-16 pt-8 border-t border-white/5 flex justify-center gap-8 text-sm text-muted-foreground">
-          <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-green-500"></span> 100% Locale</span>
-          <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> WebSocket Realtime</span>
-          <span className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-purple-500"></span> Zero Lag</span>
-        </div>
-      </div>
-    </div>
-  );
+            <footer className="flex flex-wrap gap-x-6 gap-y-2 text-muted">
+                <span>Nessun account, niente cloud.</span>
+                <a href="https://github.com/DavideZaninelloo/BuzzRoom" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Codice su GitHub (MIT)</a>
+            </footer>
+        </main>
+    );
 }
