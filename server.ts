@@ -6,8 +6,10 @@ import { initSocket } from "./lib/socket";
 import { initStorage, getGames, flushPendingSaves } from "./lib/storage";
 import { store } from "./lib/store";
 import { getLocalIP } from "./lib/network";
+import { createSessionPassword } from "./lib/sessionPassword";
 
-const dev = process.env.NODE_ENV !== "production";
+// `--prod` instead of an env var, so the same npm script works on Windows too
+const dev = !process.argv.includes("--prod") && process.env.NODE_ENV !== "production";
 const hostname = "0.0.0.0";
 const port = parseInt(process.env.PORT || "3000", 10);
 
@@ -24,6 +26,14 @@ process.on("uncaughtException", (error) => {
 });
 
 app.prepare().then(async () => {
+    // No password configured: make one for this session, so a fresh clone just works
+    // (Next has loaded .env.local by this point)
+    let sessionPassword: string | null = null;
+    if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === "change-me") {
+        sessionPassword = createSessionPassword();
+        process.env.ADMIN_PASSWORD = sessionPassword;
+    }
+
     // Initialize JSON storage
     await initStorage();
 
@@ -54,12 +64,8 @@ app.prepare().then(async () => {
         process.exit(1);
     });
 
-    const io = new Server(httpServer, {
-        cors: {
-            origin: "*",
-            methods: ["GET", "POST"],
-        },
-    });
+    // No CORS: every page that talks to this server is served by it
+    const io = new Server(httpServer);
 
     // Initialize socket handlers
     initSocket(io);
@@ -69,6 +75,9 @@ app.prepare().then(async () => {
 
     httpServer.listen(port, () => {
         const localIP = getLocalIP();
+        const passwordHint = sessionPassword
+            ? `Password Master per questa sessione: ${sessionPassword}`
+            : "Password Master: quella di ADMIN_PASSWORD in .env.local";
         console.log(`
 ╔══════════════════════════════════════════════════════════╗
 ║            🎮 BuzzRoom — Realtime Quiz Server 🎮         ║
@@ -81,6 +90,7 @@ app.prepare().then(async () => {
 ║  Player:   Scan QR from Admin Dashboard                  ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝
+  🔑 ${passwordHint}
     `);
     });
 

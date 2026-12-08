@@ -30,11 +30,7 @@ const nextConfig = {
         "127.0.0.1",
     ],
 
-    // Allow server actions from local network devices
     experimental: {
-        serverActions: {
-            allowedOrigins: ["*"],
-        },
         // Turbopack's persistent cache gets corrupted on exFAT volumes
         // ("Loading persistence directory failed: invalid digit found in
         // string" on every restart) — keep it off, the project is small
@@ -48,21 +44,6 @@ const nextConfig = {
 
     // Disable strict mode for Socket.io compatibility (prevents double-mount effects)
     reactStrictMode: false,
-
-    // CORS headers for all routes (needed for cross-device API calls)
-    async headers() {
-        return [
-            {
-                source: "/:path*",
-                headers: [
-                    { key: "Access-Control-Allow-Credentials", value: "true" },
-                    { key: "Access-Control-Allow-Origin", value: "*" },
-                    { key: "Access-Control-Allow-Methods", value: "GET,DELETE,PATCH,POST,PUT" },
-                    { key: "Access-Control-Allow-Headers", value: "Accept, Content-Type" },
-                ],
-            },
-        ];
-    },
 
     webpack: (config, { dev }) => {
         if (dev) {

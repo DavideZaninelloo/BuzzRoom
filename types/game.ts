@@ -46,6 +46,7 @@ export interface Room {
     mediaRevealed?: boolean; // Whether round media is visible on the screen
     serverTimestamp?: number; // Injected at emit time for client-side clock sync
     revealedClues: number[]; // Indices of revealed clues for CLUE_REVEAL rounds
+    totalRounds?: number; // Injected at emit time (clients never fetch the quiz)
 }
 
 export type RoomStatus =
@@ -62,6 +63,7 @@ export interface Team {
     name: string;
     color: string;
     score: number;
+    token?: string; // Secret of the owning phone, never broadcast
     socketId?: string; // Socket associato al telefono della squadra
     isConnected?: boolean; // Stato di connessione del telefono della squadra
 }

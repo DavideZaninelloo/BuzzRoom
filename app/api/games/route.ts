@@ -1,14 +1,17 @@
 // API Route for Games CRUD
 import { NextRequest, NextResponse } from "next/server";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { Game } from "@/types/game";
 import * as storage from "@/lib/storage";
 import { store } from "@/lib/store";
 import { requireAdmin } from "@/lib/adminAuth";
 
 // GET - List all games
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         const games = await storage.getGames();
         return NextResponse.json(games);
     } catch (error) {
@@ -31,7 +34,7 @@ export async function POST(request: NextRequest) {
         }
 
         const game: Game = {
-            id: uuidv4(),
+            id: randomUUID(),
             name,
             createdAt: new Date().toISOString(),
             rounds: rounds || [],

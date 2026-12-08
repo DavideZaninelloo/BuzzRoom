@@ -1,6 +1,7 @@
 // API Route for Room creation
 import { NextRequest, NextResponse } from "next/server";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
+import { publicRoom } from "@/lib/publicView";
 import { store } from "@/lib/store";
 import * as storage from "@/lib/storage";
 import QRCode from "qrcode";
@@ -13,7 +14,7 @@ function getBaseUrl(request: NextRequest): string {
 
     // Determine protocol
     const forwardedProto = request.headers.get("x-forwarded-proto");
-    const protocol = forwardedProto || (host.includes("localhost") ? "http" : "https");
+    const protocol = forwardedProto || "http"; // LAN game: plain HTTP unless a proxy says otherwise
 
     return `${protocol}://${host}`;
 }
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
         let roomId = "";
         let attempts = 0;
         do {
-            roomId = uuidv4().substring(0, 6).toUpperCase();
+            roomId = randomUUID().substring(0, 6).toUpperCase();
             attempts += 1;
         } while (store.getRoom(roomId) && attempts < 10);
 
@@ -81,9 +82,12 @@ export async function POST(request: NextRequest) {
 }
 
 // GET - Get all active rooms
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
-        const rooms = store.getAllRooms();
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
+        const rooms = store.getAllRooms().map((room) => publicRoom(room));
         return NextResponse.json(rooms);
     } catch (error) {
         console.error("Error fetching rooms:", error);

@@ -33,6 +33,12 @@ npm run build
 # Production (custom server)
 npm run start
 
+# Build + avvio per una serata
+npm run party
+
+# Test (Vitest)
+npm test
+
 # Lint
 npm run lint
 ```
@@ -223,19 +229,22 @@ Per testare su più device:
 
 ## Documentazione Progetto
 
-- **`PDR.md`** → Product Design Requirements (visione completa)
-- **`IMPLEMENTATION_GUIDE.md`** → Architettura e data model dettagliati
-- **`DEPLOYMENT.md`** → Opzioni di deploy (locale, Vercel, Railway)
-- **`CASE_STUDY.md`** → Case study tecnico del progetto
-- **`BUG_FIXES.md`** → 6 bug critici risolti (LEGGERE prima di modificare socket/room)
+- **`docs/PDR.md`** → Product Design Requirements (visione completa)
+- **`docs/IMPLEMENTATION_GUIDE.md`** → Architettura e data model dettagliati
+- **`docs/CASE_STUDY.md`** → Case study tecnico del progetto
+- **`docs/BUG_FIXES.md`** → 6 bug critici risolti (LEGGERE prima di modificare socket/room)
 - **`README.md`** → Overview del progetto per esterni
+
+Il gioco è solo locale (LAN): niente deploy cloud, niente fallback in polling.
 
 ## Note Importanti
 
 - **Room IDs** sono sempre uppercase (normalizzati ovunque: socket, API, client)
 - **Case sensitivity fix**: TUTTI i Room ID devono essere normalizzati con `.toUpperCase()` prima dell'uso
 - **Socket.io namespaces** non usati, tutto su default namespace
-- **CORS** aperto (`origin: "*"`) per sviluppo locale
+- **Niente CORS**: tutte le pagine sono servite dallo stesso server
+- **Dati verso telefoni/TV** solo tramite `lib/publicView.ts`; payload validati in `lib/schemas.ts`
+- **Quiz e room via HTTP** solo per il Master (`proxy.ts`)
 - **Server Authority**: client NON decide mai lo stato di gioco
 - **Buzzer Timing**: il server usa timestamp per decidere first press (race condition safe)
 - **allowRetry flag**: determina se altri team possono rispondere dopo errore
@@ -324,7 +333,7 @@ Pattern:
 **OBBLIGATORIO**: Ogni modifica significativa richiede un changelog:
 
 ```bash
-changelogs/
+docs/changelogs/
   └── YYYY-MM-DD-feature-name.md
 ```
 
@@ -336,7 +345,7 @@ changelogs/
 
 **Files esistenti:**
 - `BUG_FIXES.md` → 6 bug critici risolti (studiare prima di modificare socket/room logic)
-- `changelogs/2026-02-09-visual-game-modes.md` → Aggiunta UI per nuove modalità
+- `docs/changelogs/2026-02-09-visual-game-modes.md` → Aggiunta UI per nuove modalità
 
 ## Modifiche Future
 
@@ -346,7 +355,7 @@ Quando aggiungi nuove feature:
 2. **Nuovi stati Room**: aggiorna type `RoomStatus` e gestisci transizioni
 3. **Nuovi tipi Round**: aggiungi in `RoundType` union type
 4. **Media types**: espandi `mediaType` union type e aggiorna MediaPlayer
-5. **CREA CHANGELOG**: file in `changelogs/` con data e descrizione
+5. **CREA CHANGELOG**: file in `docs/changelogs/` con data e descrizione
 
 ## Troubleshooting Comuni
 

@@ -2,19 +2,12 @@
 import { Server, Socket } from "socket.io";
 import { store } from "./store";
 import { isValidAdminToken } from "./adminToken";
-import { v4 as uuidv4 } from "uuid";
-import {
-    JoinRoomPayload,
-    CreateTeamPayload,
-    JoinTeamPayload,
-    BuzzPayload,
-    AdminPayload,
-    SubmitAnswerPayload,
-    RevealAnswerPayload,
-    RevealCluePayload,
-    Room,
-    Team,
-} from "../types/game";
+import { randomUUID } from "crypto";
+import { z } from "zod";
+import { publicRoom, publicRound, publicTeam } from "./publicView";
+import { MAX_TEAM_NAME, MAX_TEAMS, schemas } from "./schemas";
+import { createTeamToken, isValidTeamToken } from "./teamToken";
+import { Round, Room, Team } from "../types/game";
 
 // Events only the Master may trigger — gated by the admin session cookie.
 // Without this, any phone on the LAN could drive the whole game.
@@ -36,14 +29,55 @@ function getCookieValue(cookieHeader: string | undefined, name: string): string 
     return match ? decodeURIComponent(match[1]) : undefined;
 }
 
-// Helper: broadcast ROOM_STATE with server timestamp for clock sync
-function broadcastRoomState(io: Server, roomId: string, room: Room): void {
-    io.to(roomId).emit("ROOM_STATE", { ...room, serverTimestamp: Date.now() });
+// Sockets of one game are split in two groups: the host (admin cookie) gets
+// full round data, everyone else only gets the public view
+const hostGroup = (roomId: string) => `${roomId}:host`;
+const publicGroup = (roomId: string) => `${roomId}:public`;
+
+function roomView(room: Room): Room {
+    return publicRoom(room, store.getGame(room.gameId)?.rounds.length);
 }
 
-// Helper: send ROOM_STATE to a single socket with server timestamp
-function sendRoomState(socket: Socket, room: Room): void {
-    socket.emit("ROOM_STATE", { ...room, serverTimestamp: Date.now() });
+// Helper: broadcast ROOM_STATE with server timestamp for clock sync
+function broadcastRoomState(io: Server, roomId: string, room: Room): void {
+    io.to(roomId).emit("ROOM_STATE", roomView(room));
+}
+
+function enterRoom(socket: Socket, roomId: string): void {
+    socket.join(roomId);
+    socket.join(socket.data.isAdmin ? hostGroup(roomId) : publicGroup(roomId));
+}
+
+// Room state plus, if a round is in progress, the round itself
+function sendSnapshot(socket: Socket, room: Room): void {
+    socket.emit("ROOM_STATE", roomView(room));
+    if (room.status === "LOBBY" || room.status === "GAME_END") return;
+    const round = store.getGame(room.gameId)?.rounds[room.currentRoundIndex];
+    if (!round) return;
+    socket.emit("ROUND_START", {
+        round: socket.data.isAdmin ? round : publicRound(round, room),
+        roundIndex: room.currentRoundIndex,
+        answersOpenAt: room.answersOpenAt,
+    });
+}
+
+function broadcastRound(io: Server, room: Room, round: Round, event: "ROUND_START" | "ROUND_UPDATED"): void {
+    const payload = { roundIndex: room.currentRoundIndex, answersOpenAt: room.answersOpenAt };
+    io.to(hostGroup(room.id)).emit(event, { ...payload, round });
+    io.to(publicGroup(room.id)).emit(event, { ...payload, round: publicRound(round, room) });
+}
+
+// Clue rounds open the buzzer right away: players buzz as soon as they know
+function announceRoundState(io: Server, roomId: string, round: Round): void {
+    const opened = round.type === "CLUE_REVEAL" ? store.openBuzzer(roomId) : undefined;
+    if (opened) io.to(roomId).emit("BUZZ_OPEN", { lockedTeams: opened.buzzerState.lockedTeams });
+    const room = opened ?? store.getRoom(roomId);
+    if (room) broadcastRoomState(io, roomId, room);
+}
+
+// A team is taken while the phone that holds it is still connected
+function isHeldByAnotherPhone(io: Server, team: Team, socketId: string): boolean {
+    return !!team.socketId && team.socketId !== socketId && io.sockets.sockets.has(team.socketId);
 }
 
 export function initSocket(io: Server): void {
@@ -69,21 +103,22 @@ export function initSocket(io: Server): void {
             next();
         });
 
-        // Wrap every game handler: validate the payload has a roomId,
-        // normalize it to uppercase in one place, and turn any thrown error
-        // into an ERROR event instead of crashing the connection or process.
-        const on = <T extends { roomId: string }>(
+        // Wrap every game handler: validate the payload, normalize the room id
+        // and turn any thrown error into an ERROR event instead of a crash.
+        const on = <S extends z.ZodType>(
             event: string,
-            handler: (payload: T) => void
+            schema: S,
+            handler: (payload: z.output<S>) => void,
+            invalid: { event: string; message: string } = { event: "ERROR", message: `Invalid payload for ${event}` }
         ) => {
             socket.on(event, (raw: unknown) => {
                 try {
-                    const payload = raw as T | undefined;
-                    if (!payload || typeof payload.roomId !== "string" || payload.roomId.trim() === "") {
-                        socket.emit("ERROR", { message: `Invalid payload for ${event}` });
+                    const parsed = schema.safeParse(raw);
+                    if (!parsed.success) {
+                        socket.emit(invalid.event, { message: invalid.message });
                         return;
                     }
-                    handler({ ...payload, roomId: payload.roomId.toUpperCase() });
+                    handler(parsed.data);
                 } catch (err) {
                     console.error(`[Socket] Error in ${event} handler:`, err);
                     socket.emit("ERROR", { message: "Internal server error" });
@@ -91,196 +126,130 @@ export function initSocket(io: Server): void {
             });
         };
 
+        const reject = (message: string) => socket.emit("JOIN_REJECTED", { message });
+
         // Client joins a room (no player entity, only teams)
-        on("JOIN_ROOM", (payload: JoinRoomPayload) => {
-            const { roomId: rawRoomId } = payload;
-            const roomId = rawRoomId.toUpperCase(); // Normalize to uppercase
-
-            console.log(`[Socket] JOIN_ROOM request: roomId=${roomId} (raw: ${rawRoomId})`);
-            console.log(`[Socket] Available rooms:`, store.getAllRooms().map(r => r.id));
-
+        on("JOIN_ROOM", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
-
             if (!room) {
-                console.error(`[Socket] Room ${roomId} not found! Available:`, store.getAllRooms().map(r => r.id));
                 socket.emit("ERROR", { message: "Room not found" });
                 return;
             }
-
-            socket.join(roomId);
-
-            // Send current room state to the new player
-            const currentRoom = store.getRoom(roomId);
-            if (currentRoom) sendRoomState(socket, currentRoom);
-
-            // If a round is in progress, also send the current round data
-            if (currentRoom && currentRoom.status !== "LOBBY" && currentRoom.status !== "GAME_END") {
-                const game = store.getGame(currentRoom.gameId);
-                if (game) {
-                    const round = game.rounds[currentRoom.currentRoundIndex];
-                    if (round) {
-                        console.log(`[Socket] Sending current round to joining player: "${round.question}"`);
-                        socket.emit("ROUND_START", {
-                            round,
-                            roundIndex: currentRoom.currentRoundIndex,
-                            answersOpenAt: currentRoom.answersOpenAt,
-                        });
-                    }
-                }
-            }
-
+            enterRoom(socket, roomId);
+            sendSnapshot(socket, room);
             console.log(`[Socket] Client joined room ${roomId}`);
         });
 
         // Client creates a team (one phone == one team)
-        on("CREATE_TEAM", (payload: CreateTeamPayload) => {
-            const { roomId, teamName, color } = payload;
+        on("CREATE_TEAM", schemas.createTeam, ({ roomId, teamName, color }) => {
             const room = store.getRoom(roomId);
-
             if (!room) {
                 socket.emit("ERROR", { message: "Room not found" });
+                return;
+            }
+            if (store.getTeamBySocketId(roomId, socket.id)) {
+                reject("Questo telefono ha già una squadra");
+                return;
+            }
+            if (room.teams.length >= MAX_TEAMS) {
+                reject(`La stanza è piena (massimo ${MAX_TEAMS} squadre)`);
                 return;
             }
 
             const team: Team = {
-                id: uuidv4(),
+                id: randomUUID(),
                 name: teamName,
                 color,
                 score: 0,
+                token: createTeamToken(),
                 socketId: socket.id,
                 isConnected: true,
             };
 
+            enterRoom(socket, roomId);
             store.addTeam(roomId, team);
 
-            io.to(roomId).emit("TEAM_CREATED", team);
-            // FIX: wrap in { team } so client can correctly destructure payload.team
-            socket.emit("MY_TEAM", { team });
+            io.to(roomId).emit("TEAM_CREATED", publicTeam(team));
+            socket.emit("MY_TEAM", { team: publicTeam(team), token: team.token });
             const updatedRoom = store.getRoom(roomId);
             if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
 
             console.log(`[Socket] Team ${teamName} created in room ${roomId}`);
-        });
+        }, { event: "JOIN_REJECTED", message: `Scegli un nome da 1 a ${MAX_TEAM_NAME} caratteri e un colore` });
 
-        // Client joins existing team (handoff telefono alla squadra)
-        on("JOIN_TEAM", (payload: JoinTeamPayload) => {
-            const { roomId, teamId } = payload;
-            const room = store.getRoom(roomId);
-
-            if (!room) {
-                socket.emit("ERROR", { message: "Room not found" });
+        // Another phone takes over a team (only if its phone is gone)
+        on("JOIN_TEAM", schemas.joinTeam, ({ roomId, teamId }) => {
+            const team = store.getTeam(roomId, teamId);
+            if (!team) {
+                reject("Squadra non trovata");
+                return;
+            }
+            const owned = store.getTeamBySocketId(roomId, socket.id);
+            if (isHeldByAnotherPhone(io, team, socket.id) || (owned && owned.id !== teamId)) {
+                reject("Questa squadra è già collegata a un telefono");
                 return;
             }
 
-            const team = store.updateTeamSocket(roomId, teamId, socket.id);
-            if (team) {
-                // FIX: wrap in { team } to match client handler expectation
-                socket.emit("MY_TEAM", { team });
-                const updatedRoom = store.getRoom(roomId);
-                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
-                console.log(`[Socket] Team ${team.name} associated to socket ${socket.id} in room ${roomId}`);
-            }
+            enterRoom(socket, roomId);
+            // Taking over a team replaces its secret, so the old phone loses it
+            team.token = createTeamToken();
+            store.updateTeamSocket(roomId, teamId, socket.id);
+            socket.emit("MY_TEAM", { team: publicTeam(team), token: team.token });
+            const updatedRoom = store.getRoom(roomId);
+            if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
+            console.log(`[Socket] Team ${team.name} associated to socket ${socket.id} in room ${roomId}`);
         });
 
         // Team buzzes
-        on("BUZZ", (payload: BuzzPayload) => {
-            const { roomId, teamId: payloadTeamId } = payload;
+        on("BUZZ", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
-
             if (!room) {
                 socket.emit("ERROR", { message: "Room not found" });
                 return;
             }
 
-            // Check if buzzer is open
-            if (!room.buzzerState.isOpen) {
-                socket.emit("ERROR", { message: "Buzzer is not open" });
-                return;
-            }
+            // The team is the one this socket holds, never one named in the payload
+            const team = store.getTeamBySocketId(roomId, socket.id);
+            if (!team) return;
 
-            // FIX: Prefer team lookup by socket ID to prevent spoofing
-            const teamBySocket = store.getTeamBySocketId(roomId, socket.id);
-            const teamByPayload = payloadTeamId ? store.getTeam(roomId, payloadTeamId) : undefined;
-            const team = teamBySocket || teamByPayload;
+            // Late or locked-out presses are normal during a game: ignore quietly
+            if (!room.buzzerState.isOpen || room.buzzerState.lockedTeams.includes(team.id)) return;
 
-            if (!team) {
-                socket.emit("ERROR", { message: "Team not found" });
-                return;
-            }
-
-            // FIX: Validate socket ownership — reject if team has a different socket registered
-            if (team.socketId && team.socketId !== socket.id) {
-                console.warn(`[Socket] BUZZ rejected: socket ${socket.id} doesn't own team ${team.name} (owner: ${team.socketId})`);
-                socket.emit("ERROR", { message: "Socket mismatch — riconnettiti per giocare" });
-                return;
-            }
-
-            // Check if team is locked
-            if (room.buzzerState.lockedTeams.includes(team.id)) {
-                socket.emit("ERROR", { message: "Your team cannot buzz anymore on this question" });
-                return;
-            }
-
-            // Use timestamp to determine winner (race condition safe)
             const buzzTimestamp = Date.now();
-
-            // Check if someone already buzzed
-            if (room.buzzerState.winnerTeamId && room.buzzerState.winnerTimestamp) {
-                console.log(`[Socket] Team ${team.name} buzzed late (${buzzTimestamp - room.buzzerState.winnerTimestamp}ms after winner)`);
-                return;
-            }
-
-            // Set this team as the winner (first to buzz)
             const updatedRoom = store.setBuzzWinner(roomId, team.id, buzzTimestamp);
             if (updatedRoom) {
-                io.to(roomId).emit("BUZZ_WINNER", { team });
+                io.to(roomId).emit("BUZZ_WINNER", { team: publicTeam(team) });
                 broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Team ${team.name} buzzed first in room ${roomId} at ${buzzTimestamp}`);
             }
         });
 
-        // Team reconnects
-        on("RECONNECT", (payload: { roomId: string; teamId: string }) => {
-            const { roomId, teamId } = payload;
+        // Same phone coming back after a reload or a dropped connection
+        on("RECONNECT", schemas.reconnect, ({ roomId, teamId, token }) => {
+            const room = store.getRoom(roomId);
+            if (room) enterRoom(socket, roomId);
 
-            console.log(`[Socket] RECONNECT attempt for team ${teamId} in room ${roomId}`);
+            const team = isValidTeamToken(store.getTeam(roomId, teamId), token)
+                ? store.updateTeamSocket(roomId, teamId, socket.id)
+                : undefined;
 
-            const team = store.updateTeamSocket(roomId, teamId, socket.id);
-
-            if (team) {
-                socket.join(roomId);
-                const currentRoom = store.getRoom(roomId);
-                if (currentRoom) sendRoomState(socket, currentRoom);
-
-                // If a round is in progress, also send the current round data
-                if (currentRoom && currentRoom.status !== "LOBBY" && currentRoom.status !== "GAME_END") {
-                    const game = store.getGame(currentRoom.gameId);
-                    if (game) {
-                        const round = game.rounds[currentRoom.currentRoundIndex];
-                        if (round) {
-                            console.log(`[Socket] Sending current round to reconnecting team: "${round.question}"`);
-                            socket.emit("ROUND_START", {
-                                round,
-                                roundIndex: currentRoom.currentRoundIndex,
-                                answersOpenAt: currentRoom.answersOpenAt,
-                            });
-                        }
-                    }
-                }
-
-                socket.to(roomId).emit("TEAM_RECONNECTED", team);
+            const currentRoom = store.getRoom(roomId);
+            if (team && currentRoom) {
+                broadcastRoomState(io, roomId, currentRoom);
+                sendSnapshot(socket, currentRoom);
+                socket.to(roomId).emit("TEAM_RECONNECTED", publicTeam(team));
                 console.log(`[Socket] Team ${team.name} successfully reconnected to room ${roomId}`);
             } else {
+                // The phone still gets the room, so it can pick or create a team
+                if (currentRoom) sendSnapshot(socket, currentRoom);
                 socket.emit("RECONNECT_FAILED", { message: "Team session not found or expired" });
-                console.log(`[Socket] Team ${teamId} not found in room ${roomId} for reconnect`);
             }
         });
 
         // === ADMIN EVENTS ===
 
         // Admin starts round
-        on("START_ROUND", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("START_ROUND", schemas.room, ({ roomId }) => {
             console.log(`[Socket] START_ROUND received for room ${roomId}`);
 
             const room = store.getRoom(roomId);
@@ -316,32 +285,17 @@ export function initSocket(io: Server): void {
                 mediaRevealed: false,
             });
 
-            // FIX: Include answersOpenAt in ROUND_START payload so clients don't need to wait for ROOM_STATE
-            io.to(roomId).emit("ROUND_START", {
-                round,
-                roundIndex: room.currentRoundIndex,
-                answersOpenAt,
-            });
+            // answersOpenAt travels with ROUND_START so clients don't wait for ROOM_STATE
+            const startedRoom = store.getRoom(roomId);
+            if (startedRoom) broadcastRound(io, startedRoom, round, "ROUND_START");
 
-            // CLUE_REVEAL: auto-open buzzer immediately (players can buzz as soon as clues are revealed)
-            if (round.type === "CLUE_REVEAL") {
-                const openedRoom = store.openBuzzer(roomId);
-                if (openedRoom) {
-                    io.to(roomId).emit("BUZZ_OPEN", { lockedTeams: openedRoom.buzzerState.lockedTeams });
-                    broadcastRoomState(io, roomId, openedRoom);
-                    console.log(`[Socket] CLUE_REVEAL: buzzer auto-opened in room ${roomId}`);
-                }
-            } else {
-                const updatedRoom = store.getRoom(roomId);
-                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
-            }
+            announceRoundState(io, roomId, round);
 
             console.log(`[Socket] Round ${room.currentRoundIndex + 1} started in room ${roomId}, sent to ${io.sockets.adapter.rooms.get(roomId)?.size || 0} clients`);
         });
 
         // Admin opens buzzer
-        on("OPEN_BUZZER", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("OPEN_BUZZER", schemas.room, ({ roomId }) => {
 
             // IMAGE_SLIDE rounds never use a buzzer
             const openBuzzerRoom = store.getRoom(roomId);
@@ -365,8 +319,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin closes buzzer
-        on("CLOSE_BUZZER", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("CLOSE_BUZZER", schemas.room, ({ roomId }) => {
             const updatedRoom = store.closeBuzzer(roomId);
 
             if (updatedRoom) {
@@ -377,8 +330,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin marks answer as correct
-        on("MARK_CORRECT", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("MARK_CORRECT", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
 
             if (!room || !room.buzzerState.winnerTeamId) {
@@ -412,7 +364,7 @@ export function initSocket(io: Server): void {
             const team = store.getTeam(roomId, teamId);
             const updatedRoom = store.getRoom(roomId);
 
-            io.to(roomId).emit("ANSWER_CORRECT", { team, points });
+            io.to(roomId).emit("ANSWER_CORRECT", { team: team && publicTeam(team), points });
             // FIX: Dedicated SCORE_UPDATED event with delta for immediate score animation
             io.to(roomId).emit("SCORE_UPDATED", { teamId, points, newScore: (team?.score ?? oldScore + points) });
             if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
@@ -421,8 +373,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin marks answer as wrong
-        on("MARK_WRONG", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("MARK_WRONG", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
 
             if (!room || !room.buzzerState.winnerTeamId) {
@@ -447,7 +398,7 @@ export function initSocket(io: Server): void {
 
             const team = store.getTeam(roomId, teamId);
 
-            io.to(roomId).emit("ANSWER_WRONG", { team, penalty });
+            io.to(roomId).emit("ANSWER_WRONG", { team: team && publicTeam(team), penalty });
 
             // FIX: Emit TEAM_LOCKED immediately so clients update UI without waiting for ROOM_STATE
             io.to(roomId).emit("TEAM_LOCKED", { teamId });
@@ -485,8 +436,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin goes to next round
-        on("NEXT_ROUND", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("NEXT_ROUND", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
 
             if (!room) {
@@ -503,9 +453,9 @@ export function initSocket(io: Server): void {
                 // Game ended
                 store.updateRoom(roomId, { status: "GAME_END" });
                 const updatedRoom = store.getRoom(roomId);
-                const winner = updatedRoom?.teams.reduce((prev, curr) =>
-                    curr.score > prev.score ? curr : prev
-                );
+                // A game can end with no teams at all: then there is no winner
+                const best = [...(updatedRoom?.teams ?? [])].sort((a, b) => b.score - a.score)[0];
+                const winner = best && publicTeam(best);
 
                 io.to(roomId).emit("GAME_END", { winner });
                 if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
@@ -526,69 +476,37 @@ export function initSocket(io: Server): void {
 
                 io.to(roomId).emit("ROUND_END", {});
                 if (nextRound) {
-                    // FIX: Include answersOpenAt in ROUND_START payload
-                    io.to(roomId).emit("ROUND_START", { round: nextRound, roundIndex: nextIndex, answersOpenAt });
+                    const startedRoom = store.getRoom(roomId);
+                    if (startedRoom) broadcastRound(io, startedRoom, nextRound, "ROUND_START");
                 }
-                const updatedRoom = store.getRoom(roomId);
-                if (updatedRoom) broadcastRoomState(io, roomId, updatedRoom);
+                if (nextRound) announceRoundState(io, roomId, nextRound);
                 console.log(`[Socket] Moving to round ${nextIndex + 1} in room ${roomId}`);
             }
         });
 
         // Screen/Admin joins room as observer
-        on("JOIN_AS_OBSERVER", (payload: { roomId: string }) => {
-            const { roomId } = payload;
+        on("JOIN_AS_OBSERVER", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
-
             if (!room) {
                 socket.emit("ERROR", { message: "Room not found" });
                 return;
             }
-
-            socket.join(roomId);
-            sendRoomState(socket, room);
-
-            // If a round is in progress, also send the current round data
-            if (room.status !== "LOBBY" && room.status !== "GAME_END") {
-                const game = store.getGame(room.gameId);
-                if (game) {
-                    const round = game.rounds[room.currentRoundIndex];
-                    if (round) {
-                        console.log(`[Socket] Sending current round to observer: "${round.question}"`);
-                        socket.emit("ROUND_START", {
-                            round,
-                            roundIndex: room.currentRoundIndex,
-                            answersOpenAt: room.answersOpenAt,
-                        });
-                    }
-                }
-            }
-
+            enterRoom(socket, roomId);
+            sendSnapshot(socket, room);
             console.log(`[Socket] Observer joined room ${roomId}`);
         });
 
         // Team submits answer (MC / TF)
-        on("SUBMIT_ANSWER", (payload: SubmitAnswerPayload) => {
-            const { roomId, teamId, answer } = payload;
+        on("SUBMIT_ANSWER", schemas.submitAnswer, ({ roomId, answer }) => {
             const room = store.getRoom(roomId);
-
             if (!room) {
                 socket.emit("ERROR", { message: "Room not found" });
                 return;
             }
 
-            // FIX: Validate socket ownership
-            const teamBySocket = store.getTeamBySocketId(roomId, socket.id);
-            const teamByPayload = store.getTeam(roomId, teamId);
-            const team = teamBySocket || teamByPayload;
-
+            const team = store.getTeamBySocketId(roomId, socket.id);
             if (!team) {
                 socket.emit("ERROR", { message: "Team not found" });
-                return;
-            }
-
-            if (team.socketId && team.socketId !== socket.id) {
-                socket.emit("ERROR", { message: "Socket mismatch — riconnettiti per giocare" });
                 return;
             }
 
@@ -635,7 +553,7 @@ export function initSocket(io: Server): void {
                 store.updateTeamScore(roomId, team.id, round.points);
 
                 const updatedTeam = store.getTeam(roomId, team.id);
-                io.to(roomId).emit("ANSWER_CORRECT", { team: updatedTeam, points: round.points });
+                io.to(roomId).emit("ANSWER_CORRECT", { team: updatedTeam && publicTeam(updatedTeam), points: round.points });
                 // FIX: Dedicated SCORE_UPDATED event with delta
                 io.to(roomId).emit("SCORE_UPDATED", { teamId: team.id, points: round.points, newScore: (updatedTeam?.score ?? oldScore + round.points) });
                 const updatedRoom = store.getRoom(roomId);
@@ -649,7 +567,7 @@ export function initSocket(io: Server): void {
                 }
 
                 const updatedTeam = store.getTeam(roomId, team.id);
-                io.to(roomId).emit("ANSWER_WRONG", { team: updatedTeam, penalty: round.penalty });
+                io.to(roomId).emit("ANSWER_WRONG", { team: updatedTeam && publicTeam(updatedTeam), penalty: round.penalty });
                 // FIX: Dedicated SCORE_UPDATED event with delta
                 if (round.penalty > 0) {
                     io.to(roomId).emit("SCORE_UPDATED", { teamId: team.id, points: -round.penalty, newScore: updatedTeam?.score ?? 0 });
@@ -662,8 +580,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin reveals an answer in List Guessing mode
-        on("REVEAL_ANSWER", (payload: RevealAnswerPayload) => {
-            const { roomId, answerIndex, teamId } = payload;
+        on("REVEAL_ANSWER", schemas.revealAnswer, ({ roomId, answerIndex, teamId }) => {
             const room = store.getRoom(roomId);
 
             if (!room) {
@@ -676,6 +593,11 @@ export function initSocket(io: Server): void {
 
             const round = game.rounds[room.currentRoundIndex];
             if (!round || round.type !== "LIST_GUESSING") return;
+
+            if (answerIndex >= (round.listAnswers?.length ?? 0) || !store.getTeam(roomId, teamId)) {
+                socket.emit("ERROR", { message: "Risposta o squadra non valida" });
+                return;
+            }
 
             // Check if answer was already revealed (prevent duplicate points)
             if (room.revealedAnswers.includes(answerIndex)) {
@@ -694,9 +616,10 @@ export function initSocket(io: Server): void {
             const team = store.getTeam(roomId, teamId);
             const updatedRoom = store.getRoom(roomId);
 
+            if (updatedRoom) broadcastRound(io, updatedRoom, round, "ROUND_UPDATED");
             io.to(roomId).emit("ANSWER_REVEALED", {
                 answerIndex,
-                team,
+                team: team && publicTeam(team),
                 answer: round.listAnswers?.[answerIndex] || "",
             });
             // FIX: SCORE_UPDATED for list guessing too
@@ -707,8 +630,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin reveals a clue in CLUE_REVEAL mode
-        on("REVEAL_CLUE", (payload: RevealCluePayload) => {
-            const { roomId, clueIndex } = payload;
+        on("REVEAL_CLUE", schemas.revealClue, ({ roomId, clueIndex }) => {
             const room = store.getRoom(roomId);
 
             if (!room) {
@@ -725,7 +647,7 @@ export function initSocket(io: Server): void {
                 return;
             }
 
-            if (!round.clues || clueIndex >= round.clues.length || clueIndex < 0) {
+            if (!round.clues || clueIndex >= round.clues.length) {
                 socket.emit("ERROR", { message: "Indizio non valido" });
                 return;
             }
@@ -738,6 +660,7 @@ export function initSocket(io: Server): void {
 
             const updatedRoom = store.revealClue(roomId, clueIndex);
             if (updatedRoom) {
+                broadcastRound(io, updatedRoom, round, "ROUND_UPDATED");
                 io.to(roomId).emit("CLUE_REVEALED", { clueIndex });
                 broadcastRoomState(io, roomId, updatedRoom);
                 console.log(`[Socket] Clue #${clueIndex + 1} revealed in room ${roomId}`);
@@ -745,8 +668,7 @@ export function initSocket(io: Server): void {
         });
 
         // Admin reveals media on screen
-        on("REVEAL_MEDIA", (payload: AdminPayload) => {
-            const { roomId } = payload;
+        on("REVEAL_MEDIA", schemas.room, ({ roomId }) => {
             const room = store.getRoom(roomId);
 
             if (!room) {
@@ -781,7 +703,9 @@ export function initSocket(io: Server): void {
             for (const room of rooms) {
                 const team = store.setTeamDisconnected(room.id, socket.id);
                 if (team) {
-                    io.to(room.id).emit("TEAM_DISCONNECTED", team);
+                    io.to(room.id).emit("TEAM_DISCONNECTED", publicTeam(team));
+                    const updatedRoom = store.getRoom(room.id);
+                    if (updatedRoom) broadcastRoomState(io, room.id, updatedRoom);
                     console.log(`[Socket] Team ${team.name} disconnected from room ${room.id}`);
 
                     // Cleanup timer if all teams are now disconnected

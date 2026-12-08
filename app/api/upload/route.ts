@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { requireAdmin } from "@/lib/adminAuth";
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Generate unique filename (uuid + allowlisted extension)
-        const filename = `${uuidv4()}.${extension}`;
+        const filename = `${randomUUID()}.${extension}`;
         const filepath = path.join(UPLOAD_DIR, filename);
 
         // Write file to disk

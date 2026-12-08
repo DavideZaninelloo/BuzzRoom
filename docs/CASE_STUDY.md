@@ -75,20 +75,26 @@
 
 **Problem:** Open admin would let anyone control live games.
 
-**Solution:** HMAC-signed `admin_session` cookie (`lib/adminToken.ts`), `requireAdmin()` on write APIs, socket admin-event gating, `proxy.ts` route protection.
+**Solution:** HMAC-signed `admin_session` cookie (`lib/adminToken.ts`), `requireAdmin()` on quiz and room APIs, socket admin-event gating, `proxy.ts` route protection.
 
-### 5. Socket reconnect loops
+### 5. Players could cheat from the network tab
+
+**Problem:** phones received the full round, correct answer included, and could claim another team by id.
+
+**Solution:** everything sent to phones and TV goes through `lib/publicView.ts`; each team is bound to its phone with a per-team secret (`lib/teamToken.ts`); both covered by tests.
+
+### 6. Socket reconnect loops
 
 **Problem:** `useEffect` dependency bugs caused infinite reconnects.
 
-**Solution:** Stable `useCallback` handlers, refs for polling — see `BUG_FIXES.md` and `lib/useSocket.ts`.
+**Solution:** Stable `useCallback` handlers, refs for event handlers — see `BUG_FIXES.md` and `lib/useSocket.ts`.
 
 ## What I’d highlight on a portfolio
 
 - **End-to-end product:** lobby, 6 round types, media upload, QR join, sounds on screen
 - **Realtime systems:** event design, server authority, reconnect handling
 - **UX constraints:** player view is `100vh` no-scroll; TV view readable at distance
-- **Production hygiene:** signed sessions, upload MIME checks, CI (lint + tsc + build), MIT license
+- **Production hygiene:** signed sessions, upload MIME checks, CI (lint + tests + tsc + build), MIT license
 
 ## Try it locally (2 minutes)
 
