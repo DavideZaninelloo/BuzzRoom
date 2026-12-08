@@ -19,13 +19,19 @@ Piattaforma quiz multiplayer in tempo reale per serate con amici e famiglia. Un 
 [![CI](https://github.com/DavideZaninelloo/BuzzRoom/actions/workflows/ci.yml/badge.svg)](https://github.com/DavideZaninelloo/BuzzRoom/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Screenshots
+## Come si vede
 
-| Landing | Admin live (buzzer) | TV screen | Mobile player |
-|---------|---------------------|-----------|---------------|
-| ![Landing](./public/screenshots/landing.png) | ![Admin](./public/screenshots/admin-live-buzzer.png) | ![Screen](./public/screenshots/screen-round.png) | ![Player](./public/screenshots/player-buzzer.png) |
+A sinistra la TV, a destra il telefono di una squadra: il telefono prende il colore della squadra, e quando qualcuno preme per primo la TV si colora di quella squadra.
 
-Altri: `admin-dashboard`, `admin-game-editor`, `screen-lobby`, `player-join-team` in [`public/screenshots/`](public/screenshots/).
+![Una partita: ingresso delle squadre, buzzer e scelta multipla](./public/screenshots/demo.gif)
+
+*Partita dimostrativa giocata da uno script, non una serata vera.*
+
+| Home | Regia (buzzer) | TV | Telefono |
+|------|----------------|----|----------|
+| ![Home](./public/screenshots/landing.png) | ![Regia](./public/screenshots/admin-live-buzzer.png) | ![TV](./public/screenshots/screen-buzz.png) | ![Telefono](./public/screenshots/player-buzzer.png) |
+
+Altre schermate in [`public/screenshots/`](public/screenshots/).
 
 ## Cosa puoi fare
 
@@ -131,6 +137,7 @@ npm run start    # avvio di una build già pronta
 npm run dev      # sviluppo (custom server + Socket.io)
 npm test         # test
 npm run lint     # ESLint
+npm run screenshots  # rifà le schermate (server avviato e ADMIN_PASSWORD impostata)
 ```
 
 > Usa sempre questi script, non `next dev`: il progetto ha un server custom con Socket.io.

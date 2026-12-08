@@ -31,8 +31,8 @@ export default function MediaPlayer({ round, autoplay = false }: MediaPlayerProp
     if (round.mediaType === "audio") {
         return (
             <div className="flex flex-col items-center gap-4">
-                <div className="w-32 h-32 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center animate-pulse">
-                    <svg className="w-16 h-16 text-white" fill="currentColor" viewBox="0 0 24 24">
+                <div className="w-32 h-32 rounded-full bg-foreground flex items-center justify-center">
+                    <svg className="w-16 h-16 text-background" fill="currentColor" viewBox="0 0 24 24">
                         <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
                     </svg>
                 </div>
