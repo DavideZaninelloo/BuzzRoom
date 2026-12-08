@@ -11,6 +11,9 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = requireAdmin(request);
+        if (auth) return auth;
+
         const { id } = await params;
         const game = await storage.getGame(id);
 

@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
 
     // Check if path is protected
     const isAdminPath = pathname.startsWith("/admin");
-    const isApiWritePath = pathname.startsWith("/api/games") || pathname.startsWith("/api/rooms");
+    const isQuizApiPath = pathname.startsWith("/api/games") || pathname.startsWith("/api/rooms");
     const isLoginPath = pathname === "/admin/login";
     const isApiLoginPath = pathname === "/api/auth/login";
 
@@ -32,15 +32,10 @@ export function proxy(request: NextRequest) {
         }
     }
 
-    // Protect API Write Operations (POST, PUT, DELETE)
-    // Allow GET because Player/Screen views need to fetch game data
-    if (isApiWritePath) {
-        if (
-            !isAdmin &&
-            (request.method === "POST" || request.method === "PUT" || request.method === "DELETE")
-        ) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+    // Quizzes and rooms contain the answers: host only, reads included.
+    // Phones and the TV get what they need over Socket.io.
+    if (isQuizApiPath && !isAdmin) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     return NextResponse.next();

@@ -15,9 +15,6 @@ export function useSocket(options: UseSocketOptions = {}) {
     const socketRef = useRef<Socket | null>(null);
     const [socket, setSocket] = useState<Socket | null>(null);
     const [isConnected, setIsConnected] = useState(false);
-    const [usePolling, setUsePolling] = useState(false);
-    const pollingRef = useRef<NodeJS.Timeout | null>(null);
-    const usePollingRef = useRef(usePolling);
 
     // Use refs to store callbacks to avoid recreating socket when they change
     const onRoomStateRef = useRef(onRoomState);
@@ -29,28 +26,18 @@ export function useSocket(options: UseSocketOptions = {}) {
     }, [onRoomState, onEvent]);
 
     useEffect(() => {
-        usePollingRef.current = usePolling;
-    }, [usePolling]);
-
-    useEffect(() => {
         // Try to connect to Socket.io
         const socket = io({
             path: "/socket.io",
             transports: ["websocket", "polling"],
             timeout: 5000,
-            reconnectionAttempts: 5,
             reconnectionDelay: 1000,
         });
 
         socket.on("connect", () => {
             console.log("[Socket] Connected:", socket.id);
             setIsConnected(true);
-            setUsePolling(false);
             setSocket(socket);
-            if (pollingRef.current) {
-                clearInterval(pollingRef.current);
-                pollingRef.current = null;
-            }
         });
 
         socket.on("disconnect", () => {
@@ -61,27 +48,6 @@ export function useSocket(options: UseSocketOptions = {}) {
 
         socket.on("connect_error", (error) => {
             console.error("[Socket] Connection error:", error.message);
-            // If socket fails (e.g., on Vercel), fall back to polling
-            if (!usePollingRef.current && roomId) {
-                console.log("[Socket] Falling back to polling...");
-                setUsePolling(true);
-
-                // Start polling inline to avoid dependency issues
-                const poll = async () => {
-                    try {
-                        const res = await fetch(`/api/rooms/${roomId}`);
-                        if (res.ok) {
-                            const room = await res.json();
-                            onRoomStateRef.current?.(room);
-                        }
-                    } catch (error) {
-                        console.error("[Polling] Error:", error);
-                    }
-                };
-
-                pollingRef.current = setInterval(poll, 1000);
-                poll(); // Initial poll
-            }
         });
 
         // Forward all events to the callback
@@ -90,6 +56,8 @@ export function useSocket(options: UseSocketOptions = {}) {
             "TEAM_CREATED",
             "MY_TEAM",
             "ROUND_START",
+            "ROUND_UPDATED",
+            "JOIN_REJECTED",
             "BUZZ_OPEN",
             "BUZZ_CLOSED",
             "BUZZ_WINNER",
@@ -123,82 +91,20 @@ export function useSocket(options: UseSocketOptions = {}) {
 
         return () => {
             socket.disconnect();
-            if (pollingRef.current) {
-                clearInterval(pollingRef.current);
-                pollingRef.current = null;
-            }
         };
     }, [roomId]);
 
-    // Emit function that works with both socket and polling
-    const emit = useCallback(async (eventName: string, payload: unknown) => {
-        if (socketRef.current?.connected) {
-            socketRef.current.emit(eventName, payload);
-            return undefined;
+    const emit = useCallback((eventName: string, payload: unknown) => {
+        if (!socketRef.current?.connected) {
+            console.warn("[Socket] Emit skipped: not connected");
+            return;
         }
-
-        if (!usePolling || !roomId) {
-            console.warn("[Socket] Emit skipped: not connected and polling disabled");
-            return undefined;
-        }
-
-        let action: string | null = null;
-        const body: Record<string, unknown> = {};
-        const p = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-
-        switch (eventName) {
-            case "CREATE_TEAM":
-                action = "CREATE_TEAM";
-                body.teamName = p.teamName;
-                body.color = p.color;
-                break;
-            case "JOIN_TEAM":
-                action = "JOIN_TEAM";
-                body.teamId = p.teamId;
-                break;
-            case "BUZZ":
-                action = "BUZZ";
-                body.teamId = p.teamId;
-                break;
-            case "SUBMIT_ANSWER":
-                action = "SUBMIT_ANSWER";
-                body.teamId = p.teamId;
-                body.answer = p.answer;
-                break;
-            case "UPDATE_SCORE":
-                action = "UPDATE_SCORE";
-                body.teamId = p.teamId;
-                body.points = p.points;
-                break;
-            default:
-                console.warn(`[Socket] Polling mode does not support event: ${eventName}`);
-                return undefined;
-        }
-
-        body.action = action;
-
-        try {
-            const res = await fetch(`/api/rooms/${roomId}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(body),
-            });
-            if (!res.ok) return undefined;
-            const data = await res.json();
-            if (data?.room) {
-                onRoomStateRef.current?.(data.room);
-            }
-            return data;
-        } catch (error) {
-            console.error("[Polling] Action error:", error);
-            return undefined;
-        }
-    }, [usePolling, roomId]);
+        socketRef.current.emit(eventName, payload);
+    }, []);
 
     return {
         socket,
         isConnected,
-        usePolling,
         emit,
     };
 }

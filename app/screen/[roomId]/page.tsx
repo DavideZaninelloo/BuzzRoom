@@ -3,7 +3,7 @@
 import { useState, useEffect, use, useRef } from "react";
 import { useSocket } from "@/lib/useSocket";
 import Image from "next/image";
-import { Room, Round, Team, Game } from "@/types/game";
+import { Room, Round, Team } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 import MediaPlayer from "@/components/MediaPlayer";
 import QRCode from "qrcode";
@@ -15,7 +15,6 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
     const hasJoinedRoom = useRef(false);
 
     const [room, setRoom] = useState<Room | null>(null);
-    const [game, setGame] = useState<Game | null>(null);
     const [currentRound, setCurrentRound] = useState<Round | null>(null);
     const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
     const [lastAnswer, setLastAnswer] = useState<{
@@ -101,6 +100,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                 clockOffsetRef.current = updatedRoom.serverTimestamp - Date.now();
             }
             setRoom(updatedRoom);
+            if (updatedRoom.status === "LOBBY") setCurrentRound(null);
             // Sync mediaRevealed from room state (handles reconnect scenarios)
             if (updatedRoom.mediaRevealed) setMediaRevealedLocal(true);
             // Sync revealedClues for reconnect resilience
@@ -116,6 +116,10 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             setMediaRevealedLocal(false);
             // CLUE_REVEAL: reset revealed clues on new round
             setRevealedClues([]);
+        });
+
+        socket.on("ROUND_UPDATED", ({ round }: { round: Round }) => {
+            setCurrentRound(round);
         });
 
         socket.on("CLUE_REVEALED", ({ clueIndex }: { clueIndex: number }) => {
@@ -157,8 +161,8 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
             playSound("correct");
         });
 
-        socket.on("GAME_END", (data: { winner: Team }) => {
-            setGameWinner(data.winner);
+        socket.on("GAME_END", (data: { winner?: Team }) => {
+            setGameWinner(data.winner ?? null);
             playSound("gameEnd");
         });
 
@@ -173,6 +177,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         return () => {
             socket.off("ROOM_STATE");
             socket.off("ROUND_START");
+            socket.off("ROUND_UPDATED");
             socket.off("BUZZ_OPEN");
             socket.off("BUZZ_WINNER");
             socket.off("ANSWER_CORRECT");
@@ -185,63 +190,16 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
         };
     }, [socket, roomId]);
 
+    // Drop the previous result banner when the round changes
     useEffect(() => {
-        if (!room) return;
-
-        let clearId: ReturnType<typeof setTimeout> | null = null;
-
-        if (lastRoundIndexRef.current !== room.currentRoundIndex) {
-            lastRoundIndexRef.current = room.currentRoundIndex;
-            clearId = setTimeout(() => {
-                setLastAnswer(null);
-                setBuzzWinner(null);
-            }, 0);
-        }
-
-        let cancelled = false;
-        let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-        const scheduleSetRound = (roundToSet: Round | null) => {
-            timeoutId = setTimeout(() => setCurrentRound(roundToSet), 0);
-        };
-
-        if (room.status === "LOBBY") {
-            scheduleSetRound(null);
-            return () => {
-                cancelled = true;
-                if (timeoutId) clearTimeout(timeoutId);
-            };
-        }
-
-        if (!game || game.id !== room.gameId) {
-            fetch(`/api/games/${room.gameId}`)
-                .then((res) => res.json())
-                .then((gameData: Game) => {
-                    if (cancelled) return;
-                    setGame(gameData);
-                    const idx = room.currentRoundIndex;
-                    const nextRound = gameData.rounds[idx] || null;
-                    if (nextRound?.id !== currentRound?.id) {
-                        scheduleSetRound(nextRound);
-                    }
-                })
-                .catch(() => {
-                    // Ignore fetch errors for now; socket events still update round
-                });
-        } else {
-            const idx = room.currentRoundIndex;
-            const nextRound = game.rounds[idx] || null;
-            if (nextRound?.id !== currentRound?.id) {
-                scheduleSetRound(nextRound);
-            }
-        }
-
-        return () => {
-            cancelled = true;
-            if (timeoutId) clearTimeout(timeoutId);
-            if (clearId) clearTimeout(clearId);
-        };
-    }, [room, game, currentRound?.id]);
+        if (!room || lastRoundIndexRef.current === room.currentRoundIndex) return;
+        lastRoundIndexRef.current = room.currentRoundIndex;
+        const id = setTimeout(() => {
+            setLastAnswer(null);
+            setBuzzWinner(null);
+        }, 0);
+        return () => clearTimeout(id);
+    }, [room]);
 
     useEffect(() => {
         if (!room?.timer) {
@@ -425,7 +383,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                 )}
                 {/* Round counter overlay */}
                 <div className="absolute top-4 left-4 text-white/40 text-sm">
-                    Round {room.currentRoundIndex + 1} {game ? `/ ${game.rounds.length}` : ""}
+                    Round {room.currentRoundIndex + 1} {room.totalRounds ? `/ ${room.totalRounds}` : ""}
                 </div>
             </div>
         );
@@ -439,7 +397,7 @@ export default function ScreenView({ params }: { params: Promise<{ roomId: strin
                 {/* Round Info */}
                 <div className="mb-8 flex items-center gap-4">
                     <p className="text-muted text-lg">
-                        Round {room.currentRoundIndex + 1} {game ? `/ ${game.rounds.length}` : ""}
+                        Round {room.currentRoundIndex + 1} {room.totalRounds ? `/ ${room.totalRounds}` : ""}
                     </p>
                     <span className={`
                         px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide

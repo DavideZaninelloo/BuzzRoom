@@ -29,7 +29,9 @@ export default function GameEditor({ params }: { params: Promise<{ id: string }>
     }, [id, router]);
 
     useEffect(() => {
-        fetchGame();
+        // Deferred so no state update happens inside the effect body
+        const id = setTimeout(() => void fetchGame(), 0);
+        return () => clearTimeout(id);
     }, [fetchGame]);
 
     const saveGame = async (updatedGame: Game) => {

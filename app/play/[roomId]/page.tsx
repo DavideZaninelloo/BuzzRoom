@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useSocket } from "@/lib/useSocket";
-import { Room, Round, Team, Game } from "@/types/game";
+import { Room, Round, Team } from "@/types/game";
 import Scoreboard from "@/components/Scoreboard";
 
 export default function PlayerRoom({ params }: { params: Promise<{ roomId: string }> }) {
@@ -15,7 +15,6 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const [mounted, setMounted] = useState(false);
     const hasJoinedRoom = useRef(false);
     const [room, setRoom] = useState<Room | null>(null);
-    const [game, setGame] = useState<Game | null>(null);
     const [currentRound, setCurrentRound] = useState<Round | null>(null);
     const [myTeam, setMyTeam] = useState<Team | null>(null);
     const [buzzWinner, setBuzzWinner] = useState<{ team: Team } | null>(null);
@@ -34,6 +33,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const [newTeamName, setNewTeamName] = useState("");
     const [newTeamColor, setNewTeamColor] = useState("#ef4444");
     const [error, setError] = useState<string | null>(null);
+    const [joinError, setJoinError] = useState<string | null>(null);
 
     const COLORS = [
         "#ef4444", "#3b82f6", "#22c55e", "#f59e0b",
@@ -73,7 +73,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     useEffect(() => { myTeamRef.current = myTeam; }, [myTeam]);
 
     // Socket connection with useSocket hook
-    const { socket, isConnected, usePolling, emit } = useSocket({
+    const { socket, isConnected, emit } = useSocket({
         roomId: mounted ? roomId : undefined,
         onRoomState: useCallback((updatedRoom: Room) => {
             console.log("[Player] 📦 ROOM_STATE received", {
@@ -89,6 +89,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
 
             setRoom(updatedRoom);
             setError(null);
+            if (updatedRoom.status === "LOBBY") setCurrentRound(null);
 
             // Determina la nostra squadra a partire dall'ID salvato (se esiste)
             // FIX: use myTeamRef.current (always current) instead of stale closure value
@@ -121,11 +122,12 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             console.log(`[Player] 🎯 Event received: ${eventName}`, data);
             switch (eventName) {
                 case "MY_TEAM": {
-                    const payload = data as { team: Team };
-                    const team = payload.team;
+                    const { team, token } = data as { team: Team; token: string };
                     setMyTeam(team);
+                    setJoinError(null);
                     try {
-                        localStorage.setItem(`team_${roomId}`, JSON.stringify({ teamId: team.id }));
+                        // The token proves this phone owns the team when it reconnects
+                        localStorage.setItem(`team_${roomId}`, JSON.stringify({ teamId: team.id, token }));
                     } catch { /* Ignore */ }
                     setStep("playing");
                     break;
@@ -145,6 +147,12 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                     }
                     break;
                 }
+                case "ROUND_UPDATED":
+                    setCurrentRound((data as { round: Round }).round);
+                    break;
+                case "JOIN_REJECTED":
+                    setJoinError((data as { message: string }).message);
+                    break;
                 case "BUZZ_OPEN": {
                     console.log("[Player] 🔔 Buzzer opened!");
                     setBuzzWinner(null);
@@ -205,55 +213,6 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
             }
         }, [roomId]),
     });
-
-    useEffect(() => {
-        if (!room) return;
-
-        let cancelled = false;
-        let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-        const scheduleSetRound = (roundToSet: Round | null) => {
-            timeoutId = setTimeout(() => setCurrentRound(roundToSet), 0);
-        };
-
-        if (room.status === "LOBBY") {
-            if (currentRound) {
-                scheduleSetRound(null);
-            }
-            return () => {
-                cancelled = true;
-                if (timeoutId) clearTimeout(timeoutId);
-            };
-        }
-
-        if (!game || game.id !== room.gameId) {
-            fetch(`/api/games/${room.gameId}`)
-                .then((res) => res.json())
-                .then((gameData: Game) => {
-                    if (cancelled) return;
-                    setGame(gameData);
-                    const idx = room.currentRoundIndex;
-                    const nextRound = gameData.rounds[idx] || null;
-                    if (nextRound?.id !== currentRound?.id) {
-                        scheduleSetRound(nextRound);
-                    }
-                })
-                .catch(() => {
-                    // Ignore fetch errors for now; socket events still update round
-                });
-        } else {
-            const idx = room.currentRoundIndex;
-            const nextRound = game.rounds[idx] || null;
-            if (nextRound?.id !== currentRound?.id) {
-                scheduleSetRound(nextRound);
-            }
-        }
-
-        return () => {
-            cancelled = true;
-            if (timeoutId) clearTimeout(timeoutId);
-        };
-    }, [room, game, currentRound]);
 
     // Timer Logic
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -354,9 +313,8 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         try {
             const savedSession = localStorage.getItem(`team_${roomId}`);
             if (savedSession) {
-                const session = JSON.parse(savedSession) as { teamId: string };
-                console.log("[Player] Reconnecting with saved team ID:", session.teamId);
-                socket.emit("RECONNECT", { roomId, teamId: session.teamId });
+                const session = JSON.parse(savedSession) as { teamId: string; token?: string };
+                socket.emit("RECONNECT", { roomId, teamId: session.teamId, token: session.token });
             } else {
                 // No session: join room so we receive ROUND_START, ROOM_STATE, etc. (required before CREATE_TEAM)
                 console.log("[Player] Joining room (no saved team yet)");
@@ -376,31 +334,24 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
         }
     }, [isConnected]);
 
-    const canSend = isConnected || usePolling;
+    const canSend = isConnected;
 
-    const createTeam = useCallback(async () => {
+    // The screen changes only once the server confirms with MY_TEAM
+    const createTeam = useCallback(() => {
         if (!newTeamName.trim() || !canSend) return;
-        await emit("CREATE_TEAM", {
-            roomId,
-            teamName: newTeamName.trim(),
-            color: newTeamColor,
-        });
-        // Il server assocerà la squadra a questo socket; aggiorneremo myTeam da ROOM_STATE
-        setStep("playing");
+        setJoinError(null);
+        emit("CREATE_TEAM", { roomId, teamName: newTeamName.trim(), color: newTeamColor });
     }, [emit, newTeamName, newTeamColor, roomId, canSend]);
 
-    const joinTeam = useCallback(async (teamId: string) => {
+    const joinTeam = useCallback((teamId: string) => {
         if (!canSend) return;
-        await emit("JOIN_TEAM", { roomId, teamId });
-        try {
-            localStorage.setItem(`team_${roomId}`, JSON.stringify({ teamId }));
-        } catch { /* Ignore */ }
-        setStep("playing");
+        setJoinError(null);
+        emit("JOIN_TEAM", { roomId, teamId });
     }, [emit, roomId, canSend]);
 
-    const handleBuzz = useCallback(async () => {
+    const handleBuzz = useCallback(() => {
         if (!myTeam || !canSend) return;
-        await emit("BUZZ", { roomId, teamId: myTeam.id });
+        emit("BUZZ", { roomId });
     }, [emit, myTeam, roomId, canSend]);
 
     // Don't render until mounted
@@ -440,6 +391,12 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                 <div className="w-full max-w-md animate-fade-in pb-10">
                     <h2 className="text-2xl font-bold text-center mb-8">Scegli la tua squadra</h2>
 
+                    {joinError && (
+                        <p role="alert" className="mb-4 text-center text-sm font-semibold text-danger">
+                            {joinError}
+                        </p>
+                    )}
+
                     {/* Create New Team */}
                     <div className="card glass mb-8 p-5">
                         <h3 className="font-semibold mb-4 text-sm uppercase tracking-wider text-muted-foreground">
@@ -449,6 +406,7 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                             <input
                                 type="text"
                                 placeholder="Nome squadra..."
+                                maxLength={24}
                                 className="input flex-1 bg-black/20"
                                 value={newTeamName}
                                 onChange={(e) => setNewTeamName(e.target.value)}
@@ -493,14 +451,14 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
                                     <button
                                         key={team.id}
                                         onClick={() => joinTeam(team.id)}
-                                        disabled={!canSend}
+                                        disabled={!canSend || team.isConnected}
                                         className="btn btn-outline justify-between p-4 h-auto group hover:border-primary/50 bg-surface/50 disabled:opacity-60"
                                         style={{ borderColor: team.color }}
                                     >
                                         <span className="font-bold text-lg">{team.name}</span>
                                         <div className="flex items-center gap-2">
                                             <span className="text-xs text-muted-foreground">
-                                                1 telefono per squadra
+                                                {team.isConnected ? "Già collegata" : "Riprendi"}
                                             </span>
                                             <span
                                                 className="w-3 h-3 rounded-full"
@@ -527,10 +485,10 @@ export default function PlayerRoom({ params }: { params: Promise<{ roomId: strin
     const isImageSlide = roundType === "IMAGE_SLIDE";
     const isClueReveal = roundType === "CLUE_REVEAL";
 
-    const handleSubmitAnswer = async (answer: string) => {
+    const handleSubmitAnswer = (answer: string) => {
         if (!myTeam || hasAnswered || !canSend || !answersReady) return;
         setHasAnswered(true);
-        await emit("SUBMIT_ANSWER", { roomId, teamId: myTeam.id, answer });
+        emit("SUBMIT_ANSWER", { roomId, answer });
     };
 
     return (

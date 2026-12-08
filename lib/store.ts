@@ -2,6 +2,7 @@
 import { Room, Team, Game } from "../types/game";
 import type { Server as SocketServer } from "socket.io";
 import * as storage from "./storage";
+import { publicRoom } from "./publicView";
 
 // Use global object to persist state across hot reloads in dev mode
 declare global {
@@ -258,7 +259,7 @@ export const store = {
                 // FIX: emit ROOM_STATE FIRST (with updated closed buzzer state + serverTimestamp),
                 // then TIMER_EXPIRED so clients process the correct state before the expiry signal
                 const finalRoom = store.getRoom(roomId) ?? updatedRoom;
-                io.to(roomId).emit("ROOM_STATE", { ...finalRoom, serverTimestamp: Date.now() });
+                io.to(roomId).emit("ROOM_STATE", publicRoom(finalRoom, game?.rounds.length));
                 io.to(roomId).emit("TIMER_EXPIRED");
             }
         }
@@ -455,6 +456,8 @@ export const store = {
             // Retrocompatibility: ensure new fields exist on rooms saved before these features
             const safeRoom: Room = {
                 ...room,
+                // Nobody is connected right after a restart
+                teams: room.teams.map((team) => ({ ...team, isConnected: false })),
                 revealedClues: room.revealedClues ?? [],
             };
             rooms.set(safeRoom.id, safeRoom);

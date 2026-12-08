@@ -13,11 +13,6 @@ export default function AdminDashboard() {
     const [newGameName, setNewGameName] = useState("");
     const [creating, setCreating] = useState(false);
 
-    useEffect(() => {
-        fetchGames();
-        fetchRooms();
-    }, []);
-
     const fetchGames = async () => {
         try {
             const res = await fetch("/api/games");
@@ -39,6 +34,15 @@ export default function AdminDashboard() {
             console.error("Error fetching rooms:", error);
         }
     };
+
+    useEffect(() => {
+        // Deferred so the first state update does not happen inside the effect body
+        const id = setTimeout(() => {
+            void fetchGames();
+            void fetchRooms();
+        }, 0);
+        return () => clearTimeout(id);
+    }, []);
 
     const deleteRoom = async (roomId: string) => {
         if (!confirm("Sei sicuro di voler eliminare questa room?")) return;
