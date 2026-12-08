@@ -202,6 +202,8 @@ Il pulsante BUZZ ha questi stati visivi:
 - **`app/admin/game/[id]/live/page.tsx`** → Controllo live partita
 - **`app/play/[roomId]/page.tsx`** → Vista player mobile
 - **`app/screen/[roomId]/page.tsx`** → Vista TV/proiettore
+- Ogni pagina ha accanto i suoi componenti e l'hook con la logica (`usePlayerRoom`, `useScreenRoom`, `useLiveRoom`)
+- **`lib/teamColors.ts`** → colori squadra e testo leggibile sopra (`teamStyle`); regole di design in `docs/superpowers/specs/2026-12-08-team-color-design.md`
 
 ### API Routes
 
@@ -211,7 +213,7 @@ Il pulsante BUZZ ha questi stati visivi:
 
 ### Shared Components
 
-- **`components/BuzzButton.tsx`** → Pulsante buzzer con stati
+- **`app/play/[roomId]/BuzzPad.tsx`** → Pulsante buzzer con stati
 - **`components/Scoreboard.tsx`** → Classifica live
 - **`components/MediaPlayer.tsx`** → Player audio/video/image
 
